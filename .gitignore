@@ -1,0 +1,25 @@
+.venv/
+venv/
+.env
+*.local
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Dữ liệu lớn & Database 
+data/raw/**/*.csv
+data/raw/**/*.zip
+data/parquet/**/*.parquet
+data/uploads/
+data/sessions.db
+*.duckdb
+*.duckdb.wal
+*.db
+
+# Model weights & Log
+checkpoints/
+outputs/
+*.log

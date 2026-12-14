@@ -1,0 +1,12 @@
+services:
+  querylens:
+    build: .
+    container_name: querylens-app
+    ports:
+      - "${APP_PORT:-8020}:8020"
+    env_file:
+      - .env
+    volumes:
+      - ./data/parquet:/app/data/parquet:ro
+      - ./configs:/app/configs:ro
+    restart: unless-stopped

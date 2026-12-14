@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QueryLens — Precision Data Workbench</title>
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/components.css" />
+  <link rel="stylesheet" href="/static/css/workbench.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+</head>
+
+<body>
+  <div class="app" id="appRoot">
+    <!-- ================= TOP COMMAND BAR ================= -->
+    <header class="topbar">
+      <div class="tb-left">
+        <div class="brand" id="brandHome" title="Về trang Khám phá">
+          <div class="brand-prism"></div>
+          <span class="brand-title">QueryLens</span>
+        </div>
+        <div class="divider-v"></div>
+
+        <!-- Custom Dataset Popover Dropdown -->
+        <div class="custom-dd" id="ddDataset">
+          <button type="button" class="dd-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span class="dot-pine"></span>
+            <span id="dsTriggerLabel">Olist E-Commerce (Gold Marts)</span>
+            <svg class="dd-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2.2" stroke-linecap="round">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+          <div class="dd-menu" role="listbox" id="dsDropdownMenu">
+            <div class="dd-section-hdr">Bộ dữ liệu • Metrics Registry</div>
+            <!-- Hydrated dynamically from /api/dashboard -->
+          </div>
+        </div>
+      </div>
+
+      <nav class="seg-nav" aria-label="Điều hướng chính">
+        <button type="button" class="seg-btn active" id="navHome">Khám phá</button>
+        <button type="button" class="seg-btn" id="navWb">Bàn phân tích BI</button>
+        <button type="button" class="seg-btn" id="navHistory">Lịch sử (<span id="histCount">0</span>)</button>
+      </nav>
+
+      <div class="tb-right">
+        <!-- Custom Model Popover Dropdown -->
+        <div class="custom-dd" id="ddModel">
+          <button type="button" class="dd-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span class="dot-vermilion" id="modelDot"></span>
+            <span id="modelTriggerLabel">Gemini 3.5 Flash-Lite</span>
+            <svg class="dd-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2.2" stroke-linecap="round">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+          <div class="dd-menu align-right" role="listbox" id="modelDropdownMenu">
+            <div class="dd-section-hdr">LLM Router • Text-to-SQL</div>
+            <button type="button" class="dd-option selected" data-value="gemini" data-label="Gemini 3.5 Flash-Lite"
+              data-mode="cloud">
+              <div class="dd-opt-left">
+                <div class="dd-opt-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" />
+                  </svg>
+                </div>
+                <div>
+                  <div class="dd-opt-title">Gemini 3.5 Flash-Lite <span class="dd-badge cloud">Auto-Fallback</span></div>
+                  <div class="dd-opt-sub">Cloud chính • Tự dự phòng OpenRouter khi 429</div>
+                </div>
+              </div>
+              <svg class="dd-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.6" stroke-linecap="round">
+                <path d="M5 13l4 4L19 7" />
+              </svg>
+            </button>
+            <button type="button" class="dd-option" data-value="openrouter" data-label="OpenRouter (Qwen Coder)"
+              data-mode="cloud">
+              <div class="dd-opt-left">
+                <div class="dd-opt-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M8 12h8M12 8l4 4-4 4" />
+                  </svg>
+                </div>
+                <div>
+                  <div class="dd-opt-title">OpenRouter API <span class="dd-badge">Free Tier</span></div>
+                  <div class="dd-opt-sub">Qwen2.5-Coder-32B • Dự phòng miễn phí</div>
+                </div>
+              </div>
+              <svg class="dd-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.6" stroke-linecap="round">
+                <path d="M5 13l4 4L19 7" />
+              </svg>
+            </button>
+            <button type="button" class="dd-option" data-value="vllm" data-label="Qwen2.5-Coder-7B" data-mode="local">
+              <div class="dd-opt-left">
+                <div class="dd-opt-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="4" y="4" width="16" height="16" rx="3" />
+                    <path d="M9 9h6v6H9z" />
+                  </svg>
+                </div>
+                <div>
+                  <div class="dd-opt-title">Qwen2.5-Coder-7B <span class="dd-badge local">vLLM Local</span></div>
+                  <div class="dd-opt-sub">Fine-tuned LoRA • AWQ 4-bit On-Premise</div>
+                </div>
+              </div>
+              <svg class="dd-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.6" stroke-linecap="round">
+                <path d="M5 13l4 4L19 7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="status-chip" id="guardStatusChip">
+          <span class="dot-pine"></span>
+          <span id="guardLatencyBadge">Guard 3/3 • DuckDB</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="viewport">
+      <!-- ================= VIEW 1: EDITORIAL HOME STAGE ================= -->
+      <section class="home-stage" id="homeStage">
+        <div class="editorial-hero">
+          <div class="pipeline-ticker">
+            <span class="pipe-step" style="color:var(--pine);">● 0-Token Guard</span>
+            <span class="pipe-arrow">→</span>
+            <span class="pipe-step">sqlglot AST</span>
+            <span class="pipe-arrow">→</span>
+            <span class="pipe-step">EXPLAIN Cost-Gate</span>
+            <span class="pipe-arrow">→</span>
+            <span class="pipe-step" style="color:var(--vermilion);">DuckDB Parquet</span>
+          </div>
+
+          <h1 class="hero-headline" id="heroHeadline">
+            Khám phá dữ liệu E-Commerce Olist.<br />
+            Nhận <span>SQL chuẩn kiểm định</span> &amp; báo cáo tức thì.
+          </h1>
+        </div>
+
+        <!-- Command Palette Composer -->
+        <div class="command-bar">
+          <div class="cmd-top">
+            <span class="cmd-prompt-icon">&gt;_</span>
+            <textarea id="cmdInput" rows="2"
+              placeholder="Nhập câu hỏi phân tích dữ liệu... (VD: Thống kê doanh thu thuần theo từng tháng)"></textarea>
+          </div>
+          <div class="cmd-bottom">
+            <div class="cmd-hints" id="sampleQuestionChips">
+              <!-- Hydrated dynamically per dataset -->
+            </div>
+            <button type="button" class="btn-run" id="btnRunQuery">
+              <span>Chạy phân tích</span>
+              <span class="mono" style="font-size:11px; opacity:0.85;">↵</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Asymmetric Dynamic Bento Grid -->
+        <div class="bento-grid">
+          <!-- Left Big Card: Primary KPI + Animated Sparkline -->
+          <div class="bento-card">
+            <div class="bento-kicker">
+              <span id="bentoMainLabel">DOANH THU THUẦN TỔNG</span>
+              <span class="delta-pill dp-up" id="bentoMainDelta">Live DuckDB</span>
+            </div>
+            <div class="big-metric-val num" id="bentoMainVal">—</div>
+            <svg viewBox="0 0 340 74" width="100%" height="74" id="sparkSvg" aria-label="Xu hướng 6 kỳ gần nhất"></svg>
+          </div>
+
+          <!-- Middle Stack: 2 Dynamic Secondary KPIs -->
+          <div class="bento-stack">
+            <div class="bento-card" style="flex:1;">
+              <div class="bento-kicker">
+                <span id="bentoSec1Label">TỔNG ĐƠN ĐÃ GIAO</span>
+                <span class="delta-pill dp-up" id="bentoSec1Delta">Live DuckDB</span>
+              </div>
+              <div class="sec-metric-val num" id="bentoSec1Val">—</div>
+              <div class="mini-bar-track">
+                <div class="mini-bar-fill" id="bentoSec1Bar" style="width:78%; background:var(--pine);"></div>
+              </div>
+            </div>
+
+            <div class="bento-card" style="flex:1;">
+              <div class="bento-kicker">
+                <span id="bentoSec2Label">TỶ LỆ GIAO HÀNG TRỄ</span>
+                <span class="delta-pill dp-down" id="bentoSec2Delta">Live DuckDB</span>
+              </div>
+              <div class="sec-metric-val num" id="bentoSec2Val">—</div>
+              <div class="mini-bar-track">
+                <div class="mini-bar-fill" id="bentoSec2Bar" style="width:32%; background:var(--vermilion);"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Card: 3-Layer Guardrail Live Monitor -->
+          <div class="bento-card">
+            <div class="bento-kicker">
+              <span>KIỂM ĐỊNH 3 LỚP (GUARDRAILS)</span>
+              <span class="mono" style="color:var(--pine);">ACTIVE</span>
+            </div>
+            <div class="guard-rows">
+              <div class="guard-row">
+                <div>
+                  <strong>01. Topical &amp; Injection</strong><br />
+                  <span>Chặn lạc đề &amp; SQLi ở 0 token</span>
+                </div>
+                <span class="guard-ok">PASS</span>
+              </div>
+              <div class="guard-row">
+                <div>
+                  <strong>02. sqlglot AST Validator</strong><br />
+                  <span>Single SELECT • Auto LIMIT 100</span>
+                </div>
+                <span class="guard-ok">PASS</span>
+              </div>
+              <div class="guard-row">
+                <div>
+                  <strong>03. EXPLAIN Cost-Gate</strong><br />
+                  <span>Chặn Full-Table Scan bảng lớn</span>
+                </div>
+                <span class="guard-ok" id="bentoGateLatency">READY</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 2: EVIDENCE-FIRST 60/40 WORKBENCH ================= -->
+      <section class="workbench" id="workbenchStage">
+        <div class="query-ribbon">
+          <div class="ribbon-q">
+            <button type="button" class="btn-back-paper" id="btnBackHome">← Khám phá</button>
+            <span class="ribbon-title" id="wbQueryTitle">Chưa có truy vấn nào — hãy đặt câu hỏi ở trang Khám phá</span>
+          </div>
+          <div class="ribbon-actions">
+            <span class="guard-ok" id="wbGuardBadge" style="padding:5px 9px;">✓ 3/3 Guardrails</span>
+            <button type="button" class="btn-outline" id="btnCopySql">Copy SQL</button>
+            <button type="button" class="btn-obsidian" id="btnExportExcel">Export .xlsx</button>
+          </div>
+        </div>
+
+        <div class="wb-split">
+          <!-- LEFT 60%: MULTI-CHART PLOTLY STAGE + SQL LINEAGE -->
+          <div class="wb-evidence">
+            <div class="alert-card" id="wbAlertCard"></div>
+
+            <!-- Interactive Multi-Chart & Table Card -->
+            <div class="ev-card">
+              <div class="ev-head">
+                <div>
+                  <div class="ev-title" id="chartCardTitle">Trực quan hóa kết quả truy vấn</div>
+                  <div class="ev-subtitle" id="chartCardMeta">Tự động nhận diện biểu đồ • Hỗ trợ chuyển 5 chế độ hiển
+                    thị</div>
+                </div>
+                <div class="seg-nav" id="chartModeTabs">
+                  <button type="button" class="seg-btn active" data-chart="bar">Cột</button>
+                  <button type="button" class="seg-btn" data-chart="line">Đường</button>
+                  <button type="button" class="seg-btn" data-chart="donut">Tỷ trọng</button>
+                  <button type="button" class="seg-btn" data-chart="scatter">Tương quan</button>
+                  <button type="button" class="seg-btn" data-chart="table">Bảng</button>
+                </div>
+              </div>
+
+              <div class="plotly-stage" id="plotlyChart">
+                <div class="chart-empty">
+                  <strong>Sẵn sàng trực quan hóa</strong>
+                  <span>Nhập câu hỏi ở trang Khám phá hoặc thanh hỏi tiếp bên phải để chạy SQL thật trên DuckDB.</span>
+                </div>
+              </div>
+
+              <div class="table-wrap" id="evTableWrap">
+                <table class="ev-table num" id="evTable"></table>
+              </div>
+            </div>
+
+            <!-- SQL Lineage & Audit Card -->
+            <div class="ev-card">
+              <div class="ev-head" style="margin-bottom:10px;">
+                <div class="ev-title">SQL Lineage &amp; Kiểm định AST / EXPLAIN</div>
+                <span class="guard-ok" id="sqlStatusBadge">AST Verified</span>
+              </div>
+              <pre class="sql-term" id="sqlCodeBlock">-- Câu lệnh SQL đã kiểm định sẽ hiển thị tại đây.</pre>
+            </div>
+          </div>
+
+          <!-- RIGHT 40%: NARRATIVE, GUARDRAIL TRACE & HITL (Unified Pepper-Gray Canvas) -->
+          <aside class="wb-narrative">
+            <div class="nar-scroll">
+              <!-- Inline HITL Metric Resolver -->
+              <div class="hitl-box" id="hitlBox">
+                <div style="font-size:12.5px; font-weight:700; color:var(--ochre);">
+                  ⚡ HITL Metric Resolver — Cần làm rõ định nghĩa KPI
+                </div>
+                <div id="hitlQuestion" style="font-size:12.5px; color:var(--ink-2); line-height:1.5;"></div>
+                <div class="hitl-btns" id="hitlButtons"></div>
+              </div>
+
+              <!-- Analyst Insight Card -->
+              <div class="ev-card driver-card">
+                <div
+                  style="font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-3);">
+                  Phân tích &amp; Tóm tắt kết quả
+                </div>
+                <div id="narrativeBody" style="display:flex; flex-direction:column; gap:14px;">
+                  <div class="driver-item di-pine">
+                    <span class="di-num">01 / TRẠNG THÁI HỆ THỐNG</span>
+                    <div class="di-head">DuckDB OLAP &amp; 3-Layer Guardrails đã sẵn sàng</div>
+                    <div class="di-body">Mọi câu hỏi sẽ đi qua bộ lọc 0-Token, kiểm định cây cú pháp
+                      <code>sqlglot</code> AST và cổng đo chi phí <code>EXPLAIN</code> trước khi thực thi.</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Guardrail Execution Trace Card -->
+              <div class="ev-card" style="display:flex; flex-direction:column; gap:10px;">
+                <div
+                  style="font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-3);">
+                  Nhật ký thực thi LangGraph (Audit Trace)
+                </div>
+                <div class="trace-list" id="traceList">
+                  <div class="trace-pill">Chưa có lượt chạy nào trong phiên này.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="nar-footer">
+              <div class="followup-box">
+                <input type="text" id="followupInput"
+                  placeholder="Hỏi đào sâu tiếp (VD: Tách riêng theo từng tháng)..." />
+                <button type="button" class="btn-obsidian" id="btnSendFollowup">Gửi</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ================= SLIDE-OVER HISTORY DRAWER ================= -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="history-drawer" id="historyDrawer">
+    <div class="drawer-head">
+      <strong style="font-size:14.5px;">Lịch sử &amp; Đồng bộ phiên</strong>
+      <button type="button" class="btn-back-paper" id="btnCloseDrawer">Đóng ✕</button>
+    </div>
+    <div class="sync-banner">
+      <div class="sync-banner-top">
+        <span class="sync-label">MÃ ĐỒNG BỘ THIẾT BỊ (KHÔNG CẦN ĐĂNG NHẬP)</span>
+        <span class="mono sync-id" id="workspaceIdBadge">ql-demo</span>
+      </div>
+      <div class="sync-actions">
+        <button type="button" class="btn-sync-copy" id="btnCopySyncLink">Copy Link</button>
+        <button type="button" class="btn-sync-qr" id="btnToggleQr">Hiện mã QR</button>
+      </div>
+      <div class="qr-panel" id="qrPanel">
+        <div class="qr-box" id="qrBox"></div>
+        <div class="qr-caption">Quét bằng camera điện thoại để đồng bộ phiên</div>
+      </div>
+    </div>
+    <div class="drawer-list" id="drawerList"></div>
+    <div class="drawer-foot">
+      <button type="button" class="btn-clear-hist" id="btnClearHistory">Xóa lịch sử phiên này</button>
+    </div>
+  </aside>
+
+  <!-- ================= UPLOAD CSV / PARQUET MODAL ================= -->
+  <div class="modal-backdrop" id="uploadModalBackdrop">
+    <div class="upload-modal" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
+      <div class="modal-head">
+        <div>
+          <strong id="uploadModalTitle" style="font-size:15px;">Tải lên dữ liệu của bạn (.CSV / .Parquet)</strong>
+          <div style="font-size:12px; color:var(--ink-3); margin-top:2px;">
+            Tự động nén Parquet ZSTD, nạp DuckDB Read-Only &amp; bảo vệ qua 3 lớp Guardrails
+          </div>
+        </div>
+        <button type="button" class="btn-back-paper" id="btnCloseUploadModal">Đóng ✕</button>
+      </div>
+
+      <div class="dropzone" id="uploadDropzone" tabindex="0">
+        <input type="file" id="uploadFileInput" accept=".csv,.parquet" hidden />
+        <div class="dz-icon">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </div>
+        <div class="dz-title" id="dzTitle">Kéo thả file .csv hoặc .parquet vào đây</div>
+        <div class="dz-sub" id="dzSub">Hoặc bấm vào khung này để chọn file từ máy (tối đa 25 MB)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+
+</html>

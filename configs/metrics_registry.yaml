@@ -1,0 +1,143 @@
+# Từ điển chuẩn hóa công thức KPI doanh nghiệp (Semantic Metric Registry)
+metrics:
+  net_revenue:
+    display_name: "Doanh thu thuần (Net Revenue)"
+    description: "Tổng tiền hàng của các đơn đã giao thành công (delivered), không tính đơn hủy."
+    recommended_table: "gold_daily_sales"
+    formula_sql: "SUM(net_revenue)"
+    detail_formula_sql: "SUM(CASE WHEN o.order_status = 'delivered' THEN oi.price ELSE 0 END)"
+    aliases:
+      - "doanh thu thuần"
+      - "doanh thu thực"
+      - "net revenue"
+
+  gross_revenue:
+    display_name: "Doanh thu gộp (Gross Revenue / GMV)"
+    description: "Tổng giá trị hàng hóa + phí vận chuyển của tất cả đơn hàng đã đặt."
+    recommended_table: "gold_daily_sales"
+    formula_sql: "SUM(gross_revenue)"
+    detail_formula_sql: "SUM(oi.price + oi.freight_value)"
+    aliases:
+      - "doanh thu gộp"
+      - "tổng giá trị đơn"
+      - "gmv"
+      - "gross revenue"
+
+  aov:
+    display_name: "Giá trị đơn trung bình (AOV)"
+    description: "Doanh thu thuần chia cho tổng số đơn hàng đã giao thành công."
+    recommended_table: "gold_daily_sales"
+    formula_sql: "SUM(net_revenue) / NULLIF(SUM(delivered_orders), 0)"
+    aliases:
+      - "aov"
+      - "giá trị đơn trung bình"
+      - "trung bình mỗi đơn"
+
+  late_delivery_rate:
+    display_name: "Tỷ lệ giao hàng trễ (%)"
+    description: "Phần trăm đơn giao thực tế sau ngày dự kiến (order_delivered_customer_date > order_estimated_delivery_date)."
+    recommended_table: "gold_daily_sales"
+    formula_sql: "ROUND(SUM(late_orders) * 100.0 / NULLIF(SUM(delivered_orders), 0), 2)"
+    aliases:
+      - "tỷ lệ giao trễ"
+      - "tỷ lệ giao hàng trễ"
+      - "giao hàng muộn"
+      - "late delivery rate"
+
+  cancellation_rate:
+    display_name: "Tỷ lệ hủy đơn (%)"
+    description: "Phần trăm đơn hàng có trạng thái canceled hoặc unavailable trên tổng số đơn."
+    recommended_table: "gold_daily_sales"
+    formula_sql: "ROUND(SUM(canceled_orders) * 100.0 / NULLIF(SUM(total_orders), 0), 2)"
+    aliases:
+      - "tỷ lệ hủy đơn"
+      - "đơn bị hủy"
+      - "cancellation rate"
+
+# Nhóm từ khóa mơ hồ -> Kích hoạt HITL hỏi lại người dùng chọn 1 trong các metric trước khi sinh SQL
+ambiguity_groups:
+  revenue_ambiguous:
+    triggers: ["doanh thu", "revenue", "tiền bán hàng"]
+    clarification_question: "Bạn muốn tính theo **Doanh thu thuần** (chỉ đơn đã giao thành công) hay **Doanh thu gộp / GMV** (tính cả phí ship & đơn chưa giao)?"
+    options:
+      - net_revenue
+      - gross_revenue
+
+# Cấu hình giao diện, tiêu đề và KPI động theo từng bộ dữ liệu
+datasets:
+  olist:
+    name: "Olist E-Commerce (Gold Marts)"
+    badge: "Parquet"
+    subtitle: "3 Gold Marts • Dữ liệu thương mại điện tử Olist"
+    hero_line1: "Khám phá dữ liệu E-Commerce Olist."
+    hero_highlight: "SQL chuẩn kiểm định"
+    hero_line2: "& báo cáo tức thì."
+    placeholder: "Nhập câu hỏi phân tích dữ liệu... (VD: Thống kê doanh thu thuần theo từng tháng hoặc Top 5 danh mục?)"
+    sample_questions:
+      - label: "Xu hướng doanh thu thuần theo tháng"
+        query: "Thống kê doanh thu thuần theo từng tháng trong bảng gold_daily_sales"
+      - label: "Top 5 danh mục doanh thu cao nhất"
+        query: "Top 5 danh mục sản phẩm có doanh thu thuần cao nhất từ gold_category_performance"
+      - label: "Thử chặn Full-Table Scan"
+        query: "Lấy toàn bộ dữ liệu bảng detail_orders không lọc ngày"
+    dashboard_kpis:
+      main:
+        label: "DOANH THU THUẦN TỔNG"
+        sql: "SELECT ROUND(SUM(net_revenue), 2) AS val FROM gold_daily_sales"
+        unit: "R$"
+        trend_sql: "SELECT strftime(order_date, '%Y-%m') AS m, ROUND(SUM(net_revenue), 0) AS v FROM gold_daily_sales GROUP BY 1 HAVING COUNT(*) >= 15 ORDER BY 1 DESC LIMIT 6"
+      sec1:
+        label: "TỔNG ĐƠN ĐÃ GIAO"
+        sql: "SELECT SUM(delivered_orders) AS val FROM gold_daily_sales"
+        unit: ""
+        bar_pct: 78
+        bar_color: "pine"
+      sec2:
+        label: "TỶ LỆ GIAO HÀNG TRỄ"
+        sql: "SELECT ROUND(SUM(late_orders) * 100.0 / NULLIF(SUM(delivered_orders), 0), 2) AS val FROM gold_daily_sales"
+        unit: "%"
+        bar_pct: 32
+        bar_color: "vermilion"
+
+  saas_demo:
+    name: "CloudPulse B2B SaaS (Demo Schema)"
+    badge: "Preview"
+    subtitle: "MRR & Logo Churn • Mẫu mở rộng đa ngành"
+    hero_line1: "Theo dõi tăng trưởng B2B SaaS."
+    hero_highlight: "SQL chuẩn kiểm định"
+    hero_line2: "& phân tích Churn."
+    placeholder: "Nhập câu hỏi SaaS... (VD: Nguyên nhân Logo Churn tăng trong quý này?)"
+    sample_questions:
+      - label: "Xu hướng Net MRR 6 tháng"
+        query: "Thống kê xu hướng doanh thu thuần theo tháng"
+      - label: "Phân tích danh mục tăng trưởng"
+        query: "Top 5 danh mục sản phẩm có doanh thu thuần cao nhất"
+      - label: "Kiểm tra HITL KPI mơ hồ"
+        query: "Cho tôi xem tổng doanh thu năm 2018"
+    dashboard_kpis:
+      main:
+        label: "NET MRR (MẪU DEMO)"
+        static_value: "$1.42M"
+        static_delta: "+11,4% MoM"
+        delta_positive: true
+        static_trend:
+          - { label: "T5", value: 1080 }
+          - { label: "T6", value: 1140 }
+          - { label: "T7", value: 1190 }
+          - { label: "T8", value: 1260 }
+          - { label: "T9", value: 1310 }
+          - { label: "T10", value: 1420 }
+      sec1:
+        label: "DOANH NGHIỆP ĐANG HOẠT ĐỘNG"
+        static_value: "48.320"
+        static_delta: "+8,9%"
+        delta_positive: true
+        bar_pct: 84
+        bar_color: "pine"
+      sec2:
+        label: "LOGO CHURN RATE"
+        static_value: "2,3%"
+        static_delta: "-0,4 đpt"
+        delta_positive: true
+        bar_pct: 22
+        bar_color: "pine"

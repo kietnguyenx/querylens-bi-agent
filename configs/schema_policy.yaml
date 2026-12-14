@@ -1,0 +1,48 @@
+# Chính sách bảo mật & kiểm soát chi phí truy vấn SQL (AST + EXPLAIN Cost-Gate)
+dialect: duckdb
+
+security:
+  allow_only_select: true
+  default_limit: 100
+  max_limit: 1000
+  query_timeout_sec: 3
+
+  # Chỉ cho phép đọc các bảng nghiệp vụ đã kiểm duyệt (chặn hoàn toàn bảng hệ thống)
+  allowed_tables:
+    # Tầng Gold Marts (Tổng hợp sẵn - ưu tiên định tuyến < 20ms)
+    - gold_daily_sales
+    - gold_category_performance
+    - gold_seller_metrics
+    # Tầng Detail (Dữ liệu chi tiết hàng trăm nghìn - hàng triệu dòng)
+    - detail_orders
+    - detail_order_items
+    - detail_products
+    - detail_customers
+    - detail_payments
+    - detail_reviews
+
+  # Cột nhạy cảm không cho phép AI select trực tiếp
+  forbidden_columns:
+    - customer_unique_id
+
+  # Cấm tuyệt đối các hàm đọc file ngoài, gọi mạng hoặc gây treo CPU
+  forbidden_functions:
+    - read_csv
+    - read_csv_auto
+    - read_parquet
+    - read_json
+    - http_get
+    - system
+    - pg_sleep
+    - sleep
+
+cost_gate:
+  # Bắt buộc phải có bộ lọc thời gian (WHERE order_purchase_timestamp ...) khi quét bảng Detail lớn
+  require_date_filter_on_tables:
+    - detail_orders
+    - detail_order_items
+  date_columns:
+    - order_purchase_timestamp
+    - order_date
+  # Ngưỡng số dòng ước lượng tối đa từ EXPLAIN trước khi chặn thực thi
+  max_estimated_rows: 2000000
