@@ -1,16 +1,17 @@
 # src/api/services/dashboard_service.py
 from typing import Any
+
 import yaml
 
-from src.config import CONFIGS_DIR
 from src.agents.graph import get_engine
 from src.api.services.upload_service import get_uploaded_datasets, register_existing_uploads
+from src.config import CONFIGS_DIR
 
 
 def load_registry_fresh() -> dict[str, Any]:
     """Đọc cấu hình metrics_registry.yaml mới nhất để đổi YAML là UI tự cập nhật."""
     path = CONFIGS_DIR / "metrics_registry.yaml"
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 

@@ -214,7 +214,7 @@
   background: #f8f9fa;
 }
 
-/* Obsidian SQL Terminal */
+/* Obsidian SQL Terminal & Interactive Editor */
 .sql-term {
   background: var(--term-bg);
   border: 1px solid var(--term-border);
@@ -227,6 +227,26 @@
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.sql-editor {
+  width: 100%;
+  resize: vertical;
+  min-height: 108px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sql-editor:focus {
+  border-color: var(--vermilion);
+  box-shadow: 0 0 0 3px rgba(200, 75, 49, 0.18);
+}
+
+.trace-pill.live {
+  border-color: var(--pine);
+  background: var(--pine-soft);
+  color: var(--pine);
+  font-weight: 600;
 }
 
 /* Guardrail Block / Error Alert */

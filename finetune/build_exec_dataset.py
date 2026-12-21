@@ -1,5 +1,5 @@
 # finetune/build_exec_dataset.py
-"""
+r"""
 Execution-Guided Synthetic Dataset Builder (Distillation + Rejection Sampling).
 1. Giữ bộ seed chuẩn + dùng Gemini 2.5 Flash sinh thêm câu hỏi đa dạng (Easy/Medium/Hard + Self-Healing).
 2. Mọi câu SQL đều phải vượt qua AST Validator + EXPLAIN Gate + DuckDB Execute không rỗng mới được lưu.

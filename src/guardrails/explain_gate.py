@@ -2,7 +2,9 @@
 import json
 import re
 from dataclasses import dataclass
+
 import duckdb
+
 from src.config import load_schema_policy
 
 

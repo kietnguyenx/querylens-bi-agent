@@ -1,6 +1,12 @@
 # src/api/schemas.py
 from typing import Any
+
 from pydantic import BaseModel, Field
+
+
+class HistoryTurn(BaseModel):
+    query: str = ""
+    sql: str = ""
 
 
 class QueryRequest(BaseModel):
@@ -8,7 +14,17 @@ class QueryRequest(BaseModel):
     selected_metric: str | None = Field(
         default=None, description="Mã metric người dùng chọn sau bước HITL"
     )
-    model: str | None = Field(default=None, description="Model router mong muốn (vllm | gemini)")
+    model: str | None = Field(default=None, description="Model router mong muốn (gemini | openrouter | vllm)")
+    dataset: str = Field(default="olist", description="ID bộ dữ liệu đang chọn")
+    conversation_history: list[HistoryTurn] = Field(
+        default_factory=list,
+        description="Ngữ cảnh 1-3 lượt hỏi gần nhất để hỗ trợ hỏi đào sâu đa lượt",
+    )
+    bypass_cache: bool = Field(default=False, description="Bỏ qua Query Cache nếu muốn gọi mới hoàn toàn")
+
+
+class ManualSqlRequest(BaseModel):
+    sql: str = Field(..., min_length=1, description="Câu SQL do Analyst chỉnh sửa trực tiếp trên Workbench")
     dataset: str = Field(default="olist", description="ID bộ dữ liệu đang chọn")
 
 

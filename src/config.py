@@ -1,6 +1,7 @@
 # src/config.py
-from pathlib import Path
 from functools import lru_cache
+from pathlib import Path
+
 import yaml
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -24,6 +25,15 @@ class Settings(BaseSettings):
     vllm_base_url: str = "http://localhost:8001/v1"
     vllm_model_name: str = "querylens-qwen2.5-coder-7b"
 
+    # A/B Routing & Shadow Mode (Model Gateway)
+    ab_routing_enabled: bool = False
+    ab_vllm_traffic_pct: int = 20  # 0..100 (% lưu lượng đẩy sang vLLM local)
+
+    # LLM Observability (Langfuse — tùy chọn, tự động no-op nếu để trống)
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
+
     duckdb_memory_limit: str = "2GB"
     query_timeout_sec: int = 3
     default_sql_limit: int = 100
@@ -42,11 +52,11 @@ def get_settings() -> Settings:
 
 @lru_cache
 def load_schema_policy() -> dict:
-    with open(CONFIGS_DIR / "schema_policy.yaml", "r", encoding="utf-8") as f:
+    with open(CONFIGS_DIR / "schema_policy.yaml", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
 @lru_cache
 def load_metrics_registry() -> dict:
-    with open(CONFIGS_DIR / "metrics_registry.yaml", "r", encoding="utf-8") as f:
+    with open(CONFIGS_DIR / "metrics_registry.yaml", encoding="utf-8") as f:
         return yaml.safe_load(f)

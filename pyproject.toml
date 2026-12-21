@@ -1,0 +1,15 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = [
+    "E501",  # Cho phép dòng dài cho chuỗi prompt/SQL tiếng Việt
+    "B008",  # Cho phép FastAPI File(...) / Depends(...) trong signature
+    "E402",  # Cho phép sys.path.insert trước import trong scripts/
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src"]
+combine-as-imports = true

@@ -1,5 +1,6 @@
 # src/olap/metric_registry.py
 from dataclasses import dataclass
+
 from src.config import load_metrics_registry
 
 

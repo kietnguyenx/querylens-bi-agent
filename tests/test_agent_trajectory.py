@@ -1,5 +1,6 @@
 # tests/test_agent_trajectory.py
 from unittest.mock import patch
+
 from src.agents.graph import build_querylens_graph
 from src.agents.state import SQLPlanOutput
 

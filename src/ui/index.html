@@ -280,13 +280,19 @@
               </div>
             </div>
 
-            <!-- SQL Lineage & Audit Card -->
+            <!-- SQL Lineage & Interactive SQL Editor Card -->
             <div class="ev-card">
               <div class="ev-head" style="margin-bottom:10px;">
-                <div class="ev-title">SQL Lineage &amp; Kiểm định AST / EXPLAIN</div>
-                <span class="guard-ok" id="sqlStatusBadge">AST Verified</span>
+                <div>
+                  <div class="ev-title">SQL Lineage &amp; Trình chạy SQL kiểm định</div>
+                  <div class="ev-subtitle">Có thể sửa trực tiếp SQL và bấm Chạy lại (0 token LLM • Ctrl+Enter)</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="guard-ok" id="sqlStatusBadge">AST Verified</span>
+                  <button type="button" class="btn-obsidian" id="btnRunManualSql" style="padding:5px 11px; font-size:11.5px;">Chạy lại SQL</button>
+                </div>
               </div>
-              <pre class="sql-term" id="sqlCodeBlock">-- Câu lệnh SQL đã kiểm định sẽ hiển thị tại đây.</pre>
+              <textarea class="sql-term sql-editor" id="sqlCodeBlock" rows="5" spellcheck="false" aria-label="Trình chỉnh sửa SQL kiểm định">-- Câu lệnh SQL đã kiểm định sẽ hiển thị tại đây.</textarea>
             </div>
           </div>
 

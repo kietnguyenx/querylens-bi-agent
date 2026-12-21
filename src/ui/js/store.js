@@ -69,6 +69,7 @@ export const state = {
   isRunning: false,
   currentQuery: '',
   lastResponse: null,
+  threadContext: [], // [{ query, sql }] cho Multi-Turn Follow-up
   history: loadLocalHistory(),
 };
 

@@ -1,5 +1,6 @@
 # scripts/ingest_olist_duckdb.py
 from pathlib import Path
+
 import duckdb
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -10,7 +11,7 @@ GOLD_DIR = BASE_DIR / "data" / "parquet" / "gold"
 def _find_csv(filename: str) -> Path | None:
     matches = list(RAW_DIR.rglob(filename))
     return matches[0] if matches else None
-    
+
 def ingest_olist():
     DETAIL_DIR.mkdir(parents=True, exist_ok=True)
     GOLD_DIR.mkdir(parents=True, exist_ok=True)

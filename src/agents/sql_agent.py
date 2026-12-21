@@ -1,12 +1,15 @@
 # src/agents/sql_agent.py
 from contextvars import ContextVar
-import json
+
 from src.agents.llm_router import call_llm
 from src.agents.state import SQLPlanOutput
 from src.olap.metric_registry import format_metrics_for_prompt
 
 # ContextVar cho phép thay đổi schema động khi người dùng truy vấn file CSV/Parquet vừa upload
 active_schema_override: ContextVar[str | None] = ContextVar("active_schema_override", default=None)
+
+# Phiên bản prompt để đối chiếu regression trong Langfuse & Benchmark Report
+PROMPT_VERSION = "v1.3.0"
 
 SCHEMA_SUMMARY = """
 CÁC BẢNG DỮ LIỆU DUCKDB HIỆN CÓ (ƯU TIÊN DÙNG BẢNG GOLD KHI CÓ THỂ):
@@ -38,10 +41,30 @@ def _parse_plan(raw_json: str) -> SQLPlanOutput:
     return SQLPlanOutput.model_validate_json(raw)
 
 
-def generate_sql_plan(user_query: str, matched_metrics: list[dict]) -> SQLPlanOutput:
+def _format_history(history: list[dict[str, str]] | None) -> str:
+    if not history:
+        return ""
+    recent = history[-3:]
+    lines = ["NGỮ CẢNH CÁC LƯỢT HỎI TRƯỚC (DÙNG KHI NGƯỜI DÙNG HỎI ĐÀO SÂU / LỌC TIẾP):"]
+    for idx, turn in enumerate(recent, 1):
+        q = (turn.get("query") or "").strip()
+        sql = (turn.get("sql") or "").strip()
+        if q:
+            lines.append(f"- Lượt {idx}: \"{q}\"")
+            if sql:
+                lines.append(f"  SQL đã chạy: {sql}")
+    return "\n".join(lines) + "\n\n"
+
+
+def generate_sql_plan(
+    user_query: str,
+    matched_metrics: list[dict],
+    conversation_history: list[dict[str, str]] | None = None,
+) -> SQLPlanOutput:
     schema_ctx = active_schema_override.get() or SCHEMA_SUMMARY
     metrics_ctx = format_metrics_for_prompt(matched_metrics)
-    prompt = f"{schema_ctx}\n\n{metrics_ctx}\n\nCÂU HỎI NGƯỜI DÙNG: {user_query}"
+    hist_ctx = _format_history(conversation_history)
+    prompt = f"{schema_ctx}\n\n{metrics_ctx}\n\n{hist_ctx}CÂU HỎI NGƯỜI DÙNG: {user_query}"
     raw = call_llm(prompt, system_prompt=SYSTEM_PROMPT, json_mode=True)
     return _parse_plan(raw)
 

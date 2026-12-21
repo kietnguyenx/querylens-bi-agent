@@ -1,14 +1,16 @@
 # src/agents/graph.py
 import re
-from langgraph.graph import StateGraph, END
-from src.agents.state import AgentState
+
+from langgraph.graph import END, StateGraph
+
 from src.agents.sql_agent import active_schema_override, generate_sql_plan, heal_sql_plan
-from src.guardrails.topical_guard import check_topical_guard
+from src.agents.state import AgentState
 from src.guardrails.ast_validator import validate_sql_ast
 from src.guardrails.explain_gate import check_explain_cost_gate
+from src.guardrails.topical_guard import check_topical_guard
 from src.olap.driver_analysis import compute_driver_breakdown
-from src.olap.metric_registry import resolve_metrics
 from src.olap.duckdb_engine import DuckDBEngine
+from src.olap.metric_registry import resolve_metrics
 
 _engine: DuckDBEngine | None = None
 _DRIVER_QUERY_RE = re.compile(
@@ -63,9 +65,15 @@ def node_metric_resolver(state: AgentState) -> dict:
 
 
 def node_sql_generator(state: AgentState) -> dict:
-    plan = generate_sql_plan(state["user_query"], state.get("matched_metrics", []))
+    history = state.get("conversation_history") or []
+    plan = (
+        generate_sql_plan(state["user_query"], state.get("matched_metrics", []), history)
+        if history
+        else generate_sql_plan(state["user_query"], state.get("matched_metrics", []))
+    )
     steps = list(state.get("trace_steps", []))
-    steps.append(f"🧠 SQL Generator: Đã sinh câu truy vấn ({plan.intent} • {plan.chart_type})")
+    ctx_note = f" • {len(history)} turn ctx" if history else ""
+    steps.append(f"🧠 SQL Generator: Đã sinh câu truy vấn ({plan.intent} • {plan.chart_type}{ctx_note})")
     return {
         "intent": plan.intent,
         "generated_sql": plan.sql,

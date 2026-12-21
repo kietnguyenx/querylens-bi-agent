@@ -1,7 +1,9 @@
 # src/guardrails/ast_validator.py
 from dataclasses import dataclass
+
 import sqlglot
 from sqlglot import exp
+
 from src.config import load_schema_policy
 
 
@@ -53,35 +55,36 @@ def validate_sql_ast(sql: str) -> ASTValidationResult:
                     False, "", "🛡️ Mọi nhánh trong UNION bắt buộc phải là SELECT hợp lệ.", []
                 )
 
-    # 2. Thu thập tên CTE (nếu có WITH ... AS) để không nhầm với tên bảng thật
+    # 2. Kiểm tra hàm cấm TRƯỚC bảng allowlist (tránh báo 'Bảng "" không nằm trong allowlist' khi gọi read_parquet/duckdb_tables)
+    for node in tree.find_all((exp.Anonymous, exp.Func)):
+        fname = (node.name if isinstance(node, exp.Anonymous) else node.sql_name()).lower()
+        if fname in forbidden_funcs or fname.startswith("duckdb_"):
+            return ASTValidationResult(
+                False, "", f"🛡️ Hàm '{fname}' bị cấm thực thi.", []
+            )
+
+    # 3. Thu thập tên CTE (nếu có WITH ... AS) để không nhầm với tên bảng thật
     cte_names = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE) if cte.alias_or_name}
 
-    # 3. Kiểm tra bảng (Allowlist)
+    # 4. Kiểm tra bảng (Allowlist)
     ref_tables: list[str] = []
     for tbl in tree.find_all(exp.Table):
         t_name = tbl.name.lower()
         if t_name in cte_names:
             continue
         if t_name not in allowed_tables:
+            disp = tbl.name or tbl.sql(dialect=dialect)
             return ASTValidationResult(
-                False, "", f"🛡️ Bảng '{tbl.name}' không nằm trong danh sách cho phép.", []
+                False, "", f"🛡️ Bảng '{disp}' không nằm trong danh sách cho phép.", []
             )
         if t_name not in ref_tables:
             ref_tables.append(t_name)
 
-    # 4. Kiểm tra cột nhạy cảm
+    # 5. Kiểm tra cột nhạy cảm
     for col in tree.find_all(exp.Column):
         if col.name.lower() in forbidden_cols:
             return ASTValidationResult(
                 False, "", f"🛡️ Cột '{col.name}' bị hạn chế truy cập vì chứa định danh nhạy cảm.", ref_tables
-            )
-
-    # 5. Kiểm tra hàm cấm (cả Anonymous & Standard SQL functions)
-    for node in tree.find_all((exp.Anonymous, exp.Func)):
-        fname = (node.name if isinstance(node, exp.Anonymous) else node.sql_name()).lower()
-        if fname in forbidden_funcs:
-            return ASTValidationResult(
-                False, "", f"🛡️ Hàm '{fname}' bị cấm thực thi.", ref_tables
             )
 
     # 6. Tự động ép LIMIT an toàn

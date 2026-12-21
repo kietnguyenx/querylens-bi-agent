@@ -1,5 +1,5 @@
 # tests/test_metric_registry.py
-from src.olap.metric_registry import resolve_metrics, format_metrics_for_prompt
+from src.olap.metric_registry import format_metrics_for_prompt, resolve_metrics
 
 
 def test_resolve_explicit_metric_aliases():

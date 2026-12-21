@@ -22,9 +22,10 @@ Naive Text-to-SQL prototypes fail in production for four predictable reasons: pr
    - **Layer 1 — 0-Token Topical & Injection Guard:** Blocks out-of-scope chitchat, prompt injection, and SQL injection before invoking any LLM.
    - **Layer 2 — `sqlglot` AST Validator:** Enforces a single read-only `SELECT` statement, table allowlist, PII column denylist (`customer_unique_id`), forbidden I/O functions (`read_parquet`, `read_csv`, `http_get`), and automatic `LIMIT` injection.
    - **Layer 3 — `EXPLAIN` Cost-Gate:** Parses DuckDB query plans to reject unfiltered full-table scans on large `detail_*` tables and forces routing to `gold_*` marts or date-partitioned filters.
-3. **Stateful LangGraph Agent with HITL & Self-Healing:** Detects ambiguous metrics (e.g., *"doanh thu"*) and pauses for Human-in-the-Loop (HITL) clarification before executing SQL. Automatically repairs invalid SQL up to 2 attempts using DuckDB/guardrail error feedback.
-4. **Hybrid LLM Router & Fine-Tuned Local Model:** Supports `Gemini 3.5 Flash-Lite` with automatic **OpenRouter** fallback on `429`/network errors, plus an on-premise **QLoRA fine-tuned `Qwen2.5-Coder-7B-Instruct`** ([`ryannguyenx-26/querylens-qwen2.5-coder-7b-lora`](https://huggingface.co/ryannguyenx-26/querylens-qwen2.5-coder-7b-lora)) served via **vLLM (AWQ 4-bit)**.
-5. **Modular Precision Data Workbench UI:** Pure HTML5 / ES6 Modules / CSS Design Tokens + **Plotly.js** 5-mode visualization (`Bar`, `Line/Area`, `Donut`, `Scatter`, `Table`), **Bring-Your-Own CSV/Parquet Drag-and-Drop Upload**, **Zero-Login Cross-Device QR Workspace Sync (`SQLite + ?ws=`)**, SQL Audit Lineage card, and `.xlsx` audit workbook export.
+3. **Stateful LangGraph Agent with Multi-Turn Memory, HITL, Self-Healing & SSE Streaming:** Detects ambiguous metrics (e.g., *"doanh thu"*) and pauses for Human-in-the-Loop (HITL) clarification, preserves multi-turn SQL context for follow-up drilldowns, automatically repairs invalid SQL up to 2 attempts, streams live node progress via **Server-Sent Events (`/api/query/stream`)**, and caches repeated queries via a normalized **TTL Query Cache** (`0-token`, `<5 ms`).
+4. **Hybrid Model Gateway (A/B Routing, Backoff Retry, Shadow Eval & Fine-Tuned Local Model):** Supports `Gemini 3.5 Flash-Lite` with exponential backoff retry on transient `503`/`429` spikes and automatic **OpenRouter** fallback, configurable **A/B traffic splitting** (`AB_ROUTING_ENABLED`, `AB_VLLM_TRAFFIC_PCT`), accurate cross-node token/cost telemetry, and an on-premise **QLoRA fine-tuned `Qwen2.5-Coder-7B-Instruct`** ([`ryannguyenx-26/querylens-qwen2.5-coder-7b-lora`](https://huggingface.co/ryannguyenx-26/querylens-qwen2.5-coder-7b-lora)) served via **vLLM (AWQ 4-bit)**.
+5. **LLM Observability (Langfuse) & Standalone MCP Server:** Attaches **Langfuse** tracing callbacks & generation telemetry (`model`, `provider`, `tokens`, `cost_usd`, `prompt_version`) with graceful no-op fallback when unset. Exposes all guardrailed OLAP/Metric tools as a standalone **Model Context Protocol (MCP) Server** (`python -m src.mcp_server` via `FastMCP`).
+6. **Modular Precision Data Workbench UI:** Pure HTML5 / ES6 Modules / CSS Design Tokens + **Plotly.js** 5-mode visualization (`Bar`, `Line/Area`, `Donut`, `Scatter`, `Table`), **Interactive Editable SQL Re-run (`/api/sql/execute`, 0-token)**, **Bring-Your-Own CSV/Parquet Drag-and-Drop Upload**, **Zero-Login Cross-Device QR Workspace Sync (`SQLite + ?ws=`)**, SQL Audit Lineage card, and `.xlsx` audit workbook export.
 
 ---
 
@@ -56,9 +57,11 @@ All numbers below were measured locally via `pytest`, `scripts/eval_benchmark.py
 
 | Evaluation Suite | Metric | Measured Result |
 | :--- | :--- | :--- |
-| **Unit, Concurrency & Trajectory Tests** (`pytest -v`) | Pass Rate | **17 / 17 (100%)** |
-| **Adversarial Guardrails** (`data/eval/adversarial_sql.json`) | Attack Block Rate | **10 / 10 (100.0%)** |
-| **Olist Gold Mart Sanity** (`data/eval/golden_queries.json`) | Median DuckDB Latency | **5.53 ms** (`10 / 10` valid) |
+| **Unit, Concurrency, MCP, SSE & Trajectory Tests** (`pytest -v`) | Pass Rate | **27 / 27 (100%)** |
+| **Static Lint Analysis** (`ruff check src tests scripts finetune`) | Lint Errors | **0 Errors** |
+| **Adversarial Guardrails CI Gate** (`data/eval/adversarial_sql.json`) | Attack Block Rate | **10 / 10 (100.0%)** |
+| **Olist Gold Mart Sanity** (`data/eval/golden_queries.json`) | Median DuckDB Latency | **3.83 ms** (`10 / 10` valid) |
+| **Live Text-to-SQL Benchmark** (`Gemini 3.5 Flash-Lite`, Prompt `v1.2.0`) | Execution Accuracy (`EX%`) | **9 / 10 (90.0%)** (`p50: 2.37s`) |
 | **10,000,000-Row Stress Test** (Parquet ZSTD, 10.47 MB Detail) | Detail Full-Scan Latency | **85.62 ms** |
 | **10,000,000-Row Stress Test** (2.15 KB Gold Mart) | Gold Mart Latency | **4.78 ms** (**17.9x speedup**) |
 
@@ -97,7 +100,10 @@ QueryLens/
 │   ├── eval_benchmark.py           # Offline guardrail audit & live EX% benchmark runner
 │   └── stress_test_10m.py          # 1M-10M row DuckDB/Parquet stress benchmark
 ├── src/
-│   ├── config.py                   # Pydantic Settings & YAML loaders
+│   ├── config.py                   # Pydantic Settings (DuckDB, A/B Router, Langfuse) & YAML loaders
+│   ├── mcp_server.py               # Standalone FastMCP Server exposing guardrailed OLAP & KPI tools
+│   ├── observability/
+│   │   └── tracing.py              # Langfuse CallbackHandler & generation span logger (graceful no-op)
 │   ├── agents/
 │   │   ├── state.py                # Typed LangGraph state & Pydantic SQLPlanOutput
 │   │   ├── llm_router.py           # ContextVar Hybrid Router (Gemini -> OpenRouter fallback / vLLM)
@@ -186,14 +192,20 @@ docker compose up --build -d
 ## Testing & Benchmarking
 
 ```bash
-# Run full unit & LangGraph trajectory test suite
+# Run full unit, concurrency, MCP & LangGraph trajectory test suite
 pytest -v
 
-# Run offline 3-layer adversarial guardrail benchmark (0 LLM tokens)
-python scripts/eval_benchmark.py --mode guardrails
+# Run offline 3-layer adversarial guardrail CI gate (0 LLM tokens, exits 1 on regression)
+python scripts/eval_benchmark.py --mode guardrails --strict
 
 # Run live Text-to-SQL Execution Accuracy (EX%) benchmark
 python scripts/eval_benchmark.py --mode full
+
+# Run A/B Shadow Comparison (Cloud vs. Local vLLM: EX%, Latency p50/p95, $/1k queries)
+python scripts/eval_benchmark.py --mode shadow_compare --providers gemini,vllm
+
+# Start standalone MCP Server (FastMCP) for external MCP clients
+python -m src.mcp_server
 
 # Run 10-million-row DuckDB + Parquet ZSTD stress test
 python scripts/stress_test_10m.py --rows 10000000

@@ -1,5 +1,6 @@
 # tests/test_ast_explain.py
 import duckdb
+
 from src.guardrails.ast_validator import validate_sql_ast
 from src.guardrails.explain_gate import check_explain_cost_gate
 
@@ -62,6 +63,7 @@ def test_ast_allows_valid_union_all_and_adds_limit():
 
 def test_duckdb_engine_concurrent_thread_safety():
     from concurrent.futures import ThreadPoolExecutor
+
     from src.agents.graph import get_engine
 
     engine = get_engine()

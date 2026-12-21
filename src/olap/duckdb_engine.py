@@ -1,9 +1,11 @@
 # src/olap/duckdb_engine.py
 import threading
 import time
+
 import duckdb
 import pandas as pd
-from src.config import get_settings, PARQUET_DETAIL_DIR, PARQUET_GOLD_DIR
+
+from src.config import PARQUET_DETAIL_DIR, PARQUET_GOLD_DIR, get_settings
 
 
 class DuckDBEngine:

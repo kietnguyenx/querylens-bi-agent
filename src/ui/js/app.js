@@ -1,6 +1,12 @@
 // src/ui/js/app.js — Main UI Orchestrator for QueryLens
 
-import { fetchDashboard, postQuery, downloadExcel, uploadDatasetFile } from './api.js';
+import {
+  fetchDashboard,
+  streamQuery,
+  executeManualSql,
+  downloadExcel,
+  uploadDatasetFile,
+} from './api.js';
 import {
   state,
   getWorkspaceShareUrl,
@@ -196,6 +202,9 @@ function applyQueryResponse(query, res) {
   } else if (res.needs_clarification) {
     guardBadge.className = 'guard-ok';
     guardBadge.textContent = '⚡ Chờ xác nhận HITL';
+  } else if (res.cache_hit) {
+    guardBadge.className = 'guard-ok';
+    guardBadge.textContent = `⚡ Cache Hit • ${res.latency_ms}ms`;
   } else {
     guardBadge.className = 'guard-ok';
     guardBadge.textContent = `✓ 3/3 Guardrails • ${res.latency_ms}ms`;
@@ -229,9 +238,9 @@ function applyQueryResponse(query, res) {
     hitlBox.classList.remove('show');
   }
 
-  // SQL Audit Card
+  // SQL Audit Card (Editable Textarea)
   const sqlEl = document.getElementById('sqlCodeBlock');
-  sqlEl.textContent = res.safe_sql || res.generated_sql || '-- Không sinh SQL do câu hỏi bị chặn hoặc đang chờ HITL.';
+  sqlEl.value = res.safe_sql || res.generated_sql || '-- Không sinh SQL do câu hỏi bị chặn hoặc đang chờ HITL.';
   const sqlStatus = document.getElementById('sqlStatusBadge');
   sqlStatus.textContent =
     res.retry_count > 0 ? `Self-Healed (${res.retry_count}x)` : res.safe_sql ? 'AST + EXPLAIN Verified' : 'No Execution';
@@ -301,27 +310,72 @@ function applyQueryResponse(query, res) {
   }
 }
 
-async function executeQuery(queryText, selectedMetric = null) {
+async function executeQuery(queryText, selectedMetric = null, isFollowup = false) {
   const q = (queryText || '').trim();
   if (!q || state.isRunning) return;
 
+  if (!isFollowup && !selectedMetric) {
+    state.threadContext = [];
+  }
+
   setLoadingState(true);
   state.currentQuery = q;
+  document.getElementById('wbQueryTitle').textContent = q;
+  setMode('workbench');
+
+  // Khởi tạo bảng live streaming steps ngay lập tức trên cột phải
+  const traceEl = document.getElementById('traceList');
+  traceEl.innerHTML = '<div class="trace-pill live">⏳ Đang kết nối LangGraph Streaming Pipeline...</div>';
 
   try {
-    const res = await postQuery({
+    const res = await streamQuery({
       query: q,
       selectedMetric,
       model: state.model,
       dataset: state.dataset,
+      conversationHistory: isFollowup ? state.threadContext.slice(-3) : [],
+      onStep: (stepData) => {
+        if (traceEl.firstChild?.textContent?.includes('Đang kết nối')) {
+          traceEl.innerHTML = '';
+        }
+        const p = document.createElement('div');
+        p.className = 'trace-pill live';
+        p.textContent = stepData.message || stepData.node;
+        traceEl.appendChild(p);
+      },
     });
     state.lastResponse = res;
+    if (!res.is_blocked && !res.needs_clarification && !res.last_error && res.safe_sql) {
+      state.threadContext.push({ query: q, sql: res.safe_sql });
+      state.threadContext = state.threadContext.slice(-3);
+    }
     applyQueryResponse(q, res);
     saveSessionToHistory(q, res, state.dataset);
     renderHistoryDrawer();
-    setMode('workbench');
   } catch (err) {
     showToast(err.message || 'Lỗi kết nối tới server FastAPI.');
+  } finally {
+    setLoadingState(false);
+  }
+}
+
+async function runManualSqlEdit() {
+  const sqlEl = document.getElementById('sqlCodeBlock');
+  const sql = (sqlEl?.value || '').trim();
+  if (!sql || sql.startsWith('--') || state.isRunning) {
+    showToast('Vui lòng nhập câu lệnh SELECT hợp lệ trước khi chạy.');
+    return;
+  }
+  setLoadingState(true);
+  try {
+    const res = await executeManualSql({ sql, dataset: state.dataset });
+    state.lastResponse = res;
+    applyQueryResponse(state.currentQuery || 'Manual SQL Execution', res);
+    if (!res.is_blocked && !res.last_error) {
+      showToast(`Đã chạy lại SQL an toàn: ${res.query_result.length} dòng trong ${res.latency_ms} ms!`);
+    }
+  } catch (err) {
+    showToast(err.message || 'Lỗi khi chạy lại SQL.');
   } finally {
     setLoadingState(false);
   }
@@ -378,19 +432,28 @@ function bindEvents() {
     }
   });
 
-  // Follow-up Input
+  // Follow-up Input (Multi-Turn Context enabled)
   const followInp = document.getElementById('followupInput');
   const sendFollow = () => {
     const text = followInp.value.trim();
     if (!text) return;
     followInp.value = '';
-    executeQuery(text);
+    executeQuery(text, null, true);
   };
   document.getElementById('btnSendFollowup').addEventListener('click', sendFollow);
   followInp.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       sendFollow();
+    }
+  });
+
+  // Interactive SQL Editor Re-run (0-token LLM)
+  document.getElementById('btnRunManualSql').addEventListener('click', runManualSqlEdit);
+  document.getElementById('sqlCodeBlock').addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      runManualSqlEdit();
     }
   });
 
@@ -401,8 +464,8 @@ function bindEvents() {
 
   // Copy SQL
   document.getElementById('btnCopySql').addEventListener('click', () => {
-    const sql = state.lastResponse?.safe_sql || state.lastResponse?.generated_sql || '';
-    if (!sql) {
+    const sql = (document.getElementById('sqlCodeBlock')?.value || '').trim();
+    if (!sql || sql.startsWith('--')) {
       showToast('Chưa có câu lệnh SQL để sao chép.');
       return;
     }

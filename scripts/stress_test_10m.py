@@ -1,5 +1,5 @@
 # scripts/stress_test_10m.py
-"""
+r"""
 DuckDB + Parquet ZSTD Stress Test (1M -> 10M rows)
 Chứng minh hiệu quả kiến trúc 2 tầng (Detail Parquet vs Pre-Aggregated Gold Mart):
 - Sinh dữ liệu thương mại điện tử tổng hợp bằng DuckDB vectorized generator (siêu nhanh).
@@ -14,6 +14,7 @@ import shutil
 import statistics
 import time
 from pathlib import Path
+
 import duckdb
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent

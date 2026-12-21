@@ -5,6 +5,7 @@ Tối ưu chạy mượt trên Kaggle Free GPU Tesla T4 (16GB VRAM) trong ~35-45
 """
 import argparse
 import json
+
 import torch
 from datasets import Dataset, load_dataset
 from peft import LoraConfig, prepare_model_for_kbit_training
@@ -22,7 +23,7 @@ def build_mixed_dataset(olist_jsonl: str, gretel_n: int = 900, spider_n: int = 4
     records = []
 
     # Nguồn 1: Dữ liệu Execution-Verified Olist + Self-Healing (nhân 3x để giữ trọng số domain)
-    with open(olist_jsonl, "r", encoding="utf-8") as f:
+    with open(olist_jsonl, encoding="utf-8") as f:
         olist_rows = [json.loads(line) for line in f if line.strip()]
     records.extend(olist_rows * 3)
     print(f"[Mix 1/3] Olist Execution-Verified (x3): {len(olist_rows) * 3} samples")

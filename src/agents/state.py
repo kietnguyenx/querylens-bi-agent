@@ -1,5 +1,6 @@
 # src/agents/state.py
 from typing import Any, TypedDict
+
 from pydantic import BaseModel, Field
 
 
@@ -16,6 +17,7 @@ class SQLPlanOutput(BaseModel):
 class AgentState(TypedDict, total=False):
     user_query: str
     selected_metric: str | None
+    conversation_history: list[dict[str, str]]
     is_blocked: bool
     block_reason: str
 

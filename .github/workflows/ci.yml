@@ -25,12 +25,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Seed minimal Parquet fixtures for offline CI
+      - name: Seed minimal Parquet fixtures for offline CI & Eval Gate
         run: |
           python -c "
           from pathlib import Path
           import duckdb
           Path('data/parquet/gold').mkdir(parents=True, exist_ok=True)
+          Path('data/parquet/detail').mkdir(parents=True, exist_ok=True)
           con = duckdb.connect(':memory:')
           con.execute('''
             COPY (
@@ -58,7 +59,45 @@ jobs:
               FROM range(12) t(i)
             ) TO 'data/parquet/gold/gold_category_performance.parquet' (FORMAT PARQUET)
           ''')
+          con.execute('''
+            COPY (
+              SELECT 'seller_' || CAST(i AS VARCHAR) AS seller_id,
+                     (20 + i)::BIGINT AS total_orders,
+                     (5000.0 + i * 100) AS net_revenue,
+                     1::BIGINT AS late_orders
+              FROM range(6) t(i)
+            ) TO 'data/parquet/gold/gold_seller_metrics.parquet' (FORMAT PARQUET)
+          ''')
+          con.execute('''
+            COPY (
+              SELECT 'cust_' || CAST(i AS VARCHAR) AS customer_id,
+                     'sao_paulo' AS customer_city,
+                     CASE WHEN i % 2 = 0 THEN 'SP' ELSE 'RJ' END AS customer_state
+              FROM range(10) t(i)
+            ) TO 'data/parquet/detail/detail_customers.parquet' (FORMAT PARQUET)
+          ''')
+          con.execute('''
+            COPY (
+              SELECT 'ord_1' AS order_id, 'cust_1' AS customer_id, 'delivered' AS order_status,
+                     TIMESTAMP '2018-09-01 10:00:00' AS order_purchase_timestamp,
+                     TIMESTAMP '2018-09-05 10:00:00' AS order_delivered_customer_date,
+                     TIMESTAMP '2018-09-06 10:00:00' AS order_estimated_delivery_date
+            ) TO 'data/parquet/detail/detail_orders.parquet' (FORMAT PARQUET)
+          ''')
+          con.execute('''
+            COPY (
+              SELECT 'ord_1' AS order_id, 1::INT AS order_item_id, 'prod_1' AS product_id,
+                     'seller_1' AS seller_id, 100.0 AS price, 15.0 AS freight_value,
+                     TIMESTAMP '2018-09-01 10:00:00' AS order_purchase_timestamp
+            ) TO 'data/parquet/detail/detail_order_items.parquet' (FORMAT PARQUET)
+          ''')
           "
 
-      - name: Run Unit & Agent Trajectory Tests
+      - name: Run Ruff Static Code Analysis
+        run: ruff check src tests scripts finetune
+
+      - name: Run Unit, Concurrency, MCP & Agent Trajectory Tests
         run: pytest -v
+
+      - name: Run 0-Token Guardrails & Gold SQL CI Evaluation Gate
+        run: python scripts/eval_benchmark.py --mode guardrails --strict
