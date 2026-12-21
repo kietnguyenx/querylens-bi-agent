@@ -15,6 +15,7 @@ data/raw/**/*.zip
 data/parquet/**/*.parquet
 data/uploads/
 data/sessions.db
+data/eval/benchmark_report.json
 *.duckdb
 *.duckdb.wal
 *.db

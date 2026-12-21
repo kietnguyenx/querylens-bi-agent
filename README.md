@@ -2,6 +2,7 @@
 
 **Guardrailed Text-to-SQL & Autonomous BI Agent** built on **DuckDB + Parquet**, **LangGraph**, **3-Layer SQL Guardrails**, and a **Hybrid LLM Router** (Cloud API with Auto-Fallback + Fine-Tuned On-Premise `Qwen2.5-Coder-7B` via vLLM).
 
+[![CI](https://github.com/kietnguyenx/querylens-bi-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/kietnguyenx/querylens-bi-agent/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![DuckDB](https://img.shields.io/badge/DuckDB-OLAP%20Parquet-FFF000?logo=duckdb&logoColor=black)](https://duckdb.org/)
@@ -142,8 +143,8 @@ QueryLens/
 ### 1. Environment Setup
 
 ```bash
-git clone https://github.com/kietnguyenx/QueryLens.git
-cd QueryLens
+git clone https://github.com/kietnguyenx/querylens-bi-agent.git
+cd querylens-bi-agent
 python -m venv .venv
 
 # Windows PowerShell
