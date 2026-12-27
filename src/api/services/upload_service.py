@@ -6,25 +6,32 @@ mà vẫn đi qua trọn vẹn 3 lớp Guardrails (0-Token, sqlglot AST Allowlis
 """
 import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 from src.agents.graph import get_engine
 from src.config import DATA_DIR
+from src.guardrails.pii_detector import detect_pii_columns
+from src.olap.schema_linker import profile_table_columns
 
 UPLOADS_DIR = DATA_DIR / "uploads"
 REGISTRY_PATH = UPLOADS_DIR / "registry.json"
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
-ALLOWED_EXTENSIONS = {".csv", ".parquet"}
+ALLOWED_EXTENSIONS = {".csv", ".parquet", ".xlsx"}
 
 _NUMERIC_TYPES = ("INT", "BIGINT", "SMALLINT", "TINYINT", "DOUBLE", "FLOAT", "DECIMAL", "HUGEINT")
 
 
+def _ascii_slug(text: str, max_len: int = 36) -> str:
+    s = (text or "").replace("đ", "d").replace("Đ", "D")
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
+    return s[:max_len] or "dataset"
+
+
 def _slugify_table_name(filename: str) -> str:
-    stem = Path(filename).stem.lower()
-    slug = re.sub(r"[^a-z0-9]+", "_", stem).strip("_")
-    slug = slug[:36] or "dataset"
-    return f"user_{slug}"
+    return f"user_{_ascii_slug(Path(filename).stem, 36)}"
 
 
 def _load_registry() -> dict[str, dict[str, Any]]:
@@ -51,7 +58,7 @@ def get_uploaded_table_names() -> set[str]:
 
 
 def register_existing_uploads() -> None:
-    """Đăng ký lại toàn bộ View Parquet đã upload vào DuckDB in-memory khi server khởi động."""
+    """Đăng ký lại toàn bộ View Parquet đã upload vào DuckDB in-memory (giữ nguyên View-Level PII Masking)."""
     reg = _load_registry()
     if not reg:
         return
@@ -59,18 +66,40 @@ def register_existing_uploads() -> None:
     for table_name, meta in reg.items():
         p_path = Path(meta.get("parquet_path", ""))
         if p_path.exists():
-            engine.register_parquet_view(table_name, p_path.as_posix())
+            pii_cols = list((meta.get("pii_columns") or {}).keys())
+            engine.register_parquet_view(table_name, p_path.as_posix(), exclude_columns=pii_cols or None)
+
+
+def delete_uploaded_dataset(dataset_id: str) -> bool:
+    """Gỡ bỏ một bộ dữ liệu đã upload (xóa DuckDB View, file Parquet và metadata)."""
+    reg = _load_registry()
+    meta = reg.pop(dataset_id, None)
+    if meta is None:
+        return False
+    engine = get_engine()
+    engine.drop_view(dataset_id)
+    p_path = Path(meta.get("parquet_path", ""))
+    if p_path.exists():
+        p_path.unlink(missing_ok=True)
+    _save_registry(reg)
+    return True
 
 
 def ingest_uploaded_file(filename: str, content: bytes) -> dict[str, Any]:
-    """Validate, convert sang Parquet ZSTD, tạo DuckDB View và tự sinh Schema + KPI metadata."""
+    """Validate, convert sang Parquet ZSTD, tạo DuckDB View và tự sinh Schema + Auto-PII + KPI metadata."""
     ext = Path(filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
-        raise ValueError("Chỉ hỗ trợ định dạng .csv hoặc .parquet.")
+        raise ValueError("Chỉ hỗ trợ định dạng .csv, .xlsx hoặc .parquet.")
     if not content:
         raise ValueError("File tải lên đang rỗng.")
     if len(content) > MAX_UPLOAD_BYTES:
         raise ValueError("Kích thước file vượt quá giới hạn 25 MB.")
+
+    # File Excel nhiều sheet -> ủy quyền cho Universal Connector Manager
+    if ext == ".xlsx":
+        from src.connectors.manager import ingest_excel_workbook
+
+        return ingest_excel_workbook(filename, content)
 
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     table_name = _slugify_table_name(filename)
@@ -92,52 +121,85 @@ def ingest_uploaded_file(filename: str, content: bytes) -> dict[str, Any]:
         else:
             parquet_path.write_bytes(content)
 
-        # Tạo View đọc-chỉ an toàn đa luồng trong DuckDB
+        # Tạo View tạm để đọc đủ schema & phát hiện Auto-PII
         engine.register_parquet_view(table_name, parquet_path.as_posix())
 
-        # Trích xuất Schema & Thống kê cơ bản
         desc_rows = cur.execute(f"DESCRIBE {table_name}").fetchall()
         columns = [{"name": r[0], "type": r[1]} for r in desc_rows]
         row_count = int(cur.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0])
     finally:
         cur.close()
 
-    numeric_cols = [
-        c["name"] for c in columns if any(t in c["type"].upper() for t in _NUMERIC_TYPES)
-    ]
-    dim_cols = [c["name"] for c in columns if c["name"] not in numeric_cols]
+    pii_columns = detect_pii_columns([c["name"] for c in columns])
+    safe_columns = [c for c in columns if c["name"].lower() not in pii_columns]
 
-    # Tạo Schema Summary cho SQL Agent Prompt
-    col_defs = ", ".join(f"{c['name']} {c['type']}" for c in columns)
+    # Defense-in-Depth: Khóa cột PII ngay tại DuckDB View (chống lọt cả khi chạy SELECT *)
+    if pii_columns and safe_columns:
+        engine.register_parquet_view(
+            table_name, parquet_path.as_posix(), exclude_columns=list(pii_columns.keys())
+        )
+
+    col_profiles = profile_table_columns(
+        engine.conn, table_name, safe_columns, pii_columns=set(pii_columns.keys())
+    )
+
+    numeric_cols = [
+        c["name"] for c in safe_columns if any(t in c["type"].upper() for t in _NUMERIC_TYPES)
+    ]
+    dim_cols = [c["name"] for c in safe_columns if c["name"] not in numeric_cols]
+
+    # Tạo Schema Summary cho SQL Agent Prompt (đã loại sạch PII & kèm giá trị mẫu Value Profiling)
+    col_defs = ", ".join(
+        f"{c['name']} {c['type']} {col_profiles[c['name']]}" if c["name"] in col_profiles else f"{c['name']} {c['type']}"
+        for c in safe_columns
+    )
     schema_summary = (
-        f"BẢNG DỮ LIỆU NGƯỜI DÙNG VỪA TẢI LÊN (DUCKDB):\n"
+        f"BẢNG DỮ LIỆU NGƯỜI DÙNG VỪA TẢI LÊN (DUCKDB — ĐÃ ẨN {len(pii_columns)} CỘT PII & KÈM GIÁ TRỊ MẪU):\n"
         f"1. {table_name} ({col_defs})\n"
         f"Tổng số dòng: {row_count:,}. Chỉ dùng duy nhất bảng `{table_name}` và các cột liệt kê ở trên."
     )
 
-    # Tự sinh 3 câu hỏi gợi ý thông minh theo đúng tên cột của file vừa upload
-    samples = [
-        {"label": f"Xem 10 dòng đầu ({table_name})", "query": f"Xem 10 dòng đầu tiên của bảng {table_name}"}
+    # Tự sinh 3 nhóm câu hỏi gợi ý xoay vòng thông minh theo đúng tên cột của file vừa upload
+    samples: list[dict[str, Any]] = [
+        {
+            "label": f"Tổng quan ({table_name})",
+            "query": f"Xem 10 dòng đầu tiên của bảng {table_name}",
+            "variants": [
+                f"Xem 10 dòng đầu tiên của bảng {table_name}",
+                f"Đếm tổng số bản ghi hiện có trong bảng {table_name}",
+            ],
+        }
     ]
     if dim_cols and numeric_cols:
         samples.append(
             {
-                "label": f"Top 10 {dim_cols[0]} theo {numeric_cols[0]}",
+                "label": f"Top {dim_cols[0]} theo {numeric_cols[0]}",
                 "query": f"Top 10 {dim_cols[0]} có tổng {numeric_cols[0]} cao nhất trong bảng {table_name}",
+                "variants": [
+                    f"Top 10 {dim_cols[0]} có tổng {numeric_cols[0]} cao nhất trong bảng {table_name}",
+                    f"Phân tích đóng góp {numeric_cols[0]} theo {dim_cols[0]} trong bảng {table_name} và đề xuất chiến lược marketing",
+                ],
             }
         )
     if numeric_cols:
         samples.append(
             {
-                "label": f"Thống kê tổng & trung bình {numeric_cols[0]}",
+                "label": f"Thống kê {numeric_cols[0]}",
                 "query": f"Tính tổng, trung bình, lớn nhất và nhỏ nhất của cột {numeric_cols[0]} trong bảng {table_name}",
+                "variants": [
+                    f"Tính tổng, trung bình, lớn nhất và nhỏ nhất của cột {numeric_cols[0]} trong bảng {table_name}",
+                    f"Liệt kê 10 dòng có giá trị {numeric_cols[0]} cao nhất trong bảng {table_name}",
+                ],
             }
         )
     elif dim_cols:
         samples.append(
             {
-                "label": f"Đếm phân bố theo {dim_cols[0]}",
+                "label": f"Phân bố {dim_cols[0]}",
                 "query": f"Thống kê số lượng dòng theo từng nhóm {dim_cols[0]} trong bảng {table_name}",
+                "variants": [
+                    f"Thống kê số lượng dòng theo từng nhóm {dim_cols[0]} trong bảng {table_name}",
+                ],
             }
         )
 
@@ -145,10 +207,12 @@ def ingest_uploaded_file(filename: str, content: bytes) -> dict[str, Any]:
         "id": table_name,
         "name": f"{Path(filename).stem} (Uploaded)",
         "badge": ext.lstrip(".").upper(),
-        "subtitle": f"{row_count:,} dòng • {len(columns)} cột • Parquet ZSTD",
+        "subtitle": f"{row_count:,} dòng • {len(columns)} cột • Auto-PII: {len(pii_columns)}",
         "parquet_path": str(parquet_path),
         "row_count": row_count,
         "columns": columns,
+        "column_profiles": col_profiles,
+        "pii_columns": pii_columns,
         "numeric_cols": numeric_cols,
         "dim_cols": dim_cols,
         "schema_summary": schema_summary,

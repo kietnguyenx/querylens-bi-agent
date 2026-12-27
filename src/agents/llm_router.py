@@ -6,6 +6,7 @@ Hybrid Model Gateway (A/B Routing + Exponential Backoff Retry + Auto-Fallback + 
   copied Context của LangGraph mà vẫn cô lập hoàn toàn giữa các HTTP request đồng thời.
 """
 import random
+import re
 import time
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
@@ -20,11 +21,13 @@ from src.observability.tracing import log_llm_generation
 MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gemini-3.5-flash-lite": (0.075, 0.30),
     "gemini-2.5-flash": (0.15, 0.60),
+    "huggingface-router": (0.08, 0.25),
     "openrouter-free": (0.0, 0.0),
     "vllm-local": (0.02, 0.02),
 }
 
 _TRANSIENT_MARKERS = ("503", "429", "unavailable", "resource_exhausted", "overloaded", "timeout", "timed out")
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
 
 
 @dataclass
@@ -228,9 +231,19 @@ def _call_openai_compat(
         kwargs["response_format"] = {"type": "json_object"}
 
     t0 = time.perf_counter()
-    resp = client.chat.completions.create(**kwargs)
+    try:
+        resp = client.chat.completions.create(**kwargs)
+    except Exception as exc:
+        # Một số provider trên HF Inference Router không hỗ trợ response_format=json_object -> tự thử lại không ép flag
+        if json_mode and "response_format" in str(exc).lower():
+            kwargs.pop("response_format", None)
+            resp = client.chat.completions.create(**kwargs)
+        else:
+            raise
     ms = (time.perf_counter() - t0) * 1000
-    text = (resp.choices[0].message.content or "").strip()
+    raw_text = (resp.choices[0].message.content or "").strip()
+    # Loại bỏ khối <think>...</think> của các model Reasoning (DeepSeek-R1 / Qwen3) để parse JSON sạch 100%
+    text = _THINK_BLOCK_RE.sub("", raw_text).strip()
 
     usage = getattr(resp, "usage", None)
     in_tok = getattr(usage, "prompt_tokens", None) if usage else None
@@ -275,7 +288,25 @@ def call_llm(prompt: str, system_prompt: str = "", json_mode: bool = False) -> s
                 return _call_gemini(prompt, system_prompt, json_mode, settings.gemini_api_key)
             raise vllm_err
 
-    # 2. Chế độ chọn thẳng OpenRouter trên Dropdown
+    # 2. Chế độ chọn thẳng Hugging Face Inference Router (Open-Weight: Qwen3-Coder / DeepSeek-R1)
+    if provider in ("huggingface", "hf"):
+        if not settings.hf_token:
+            raise RuntimeError(
+                "Thiếu HF_TOKEN trong file .env. Tạo Fine-grained Token (bật quyền Inference Providers) tại huggingface.co/settings/tokens."
+            )
+        return _call_openai_compat(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            json_mode=json_mode,
+            base_url=settings.hf_router_base_url,
+            api_key=settings.hf_token,
+            model_name=settings.hf_router_model_name,
+            provider_label=f"HF Router ({settings.hf_router_model_name})",
+            provider_key="huggingface",
+            pricing_key="huggingface-router",
+        )
+
+    # 3. Chế độ chọn thẳng OpenRouter trên Dropdown
     if provider == "openrouter":
         if not settings.openrouter_api_key:
             raise RuntimeError("Thiếu OPENROUTER_API_KEY trong file .env.")
@@ -292,10 +323,26 @@ def call_llm(prompt: str, system_prompt: str = "", json_mode: bool = False) -> s
             extra_headers={"HTTP-Referer": "https://querylens.local", "X-Title": "QueryLens"},
         )
 
-    # 3. Mặc định: Gemini 3.5 Flash-Lite (có retry 503/429) -> lỗi vẫn không phục hồi thì fallback OpenRouter
+    # 4. Mặc định: Gemini 3.5 Flash-Lite -> Auto-Fallback chuỗi 3 tầng: HF Router (Qwen3-Coder) -> OpenRouter
     try:
         return _call_gemini(prompt, system_prompt, json_mode, settings.gemini_api_key)
     except Exception as gemini_err:
+        if settings.hf_token:
+            try:
+                return _call_openai_compat(
+                    prompt=prompt,
+                    system_prompt=system_prompt,
+                    json_mode=json_mode,
+                    base_url=settings.hf_router_base_url,
+                    api_key=settings.hf_token,
+                    model_name=settings.hf_router_model_name,
+                    provider_label=f"HF Fallback ({settings.hf_router_model_name})",
+                    provider_key="huggingface",
+                    pricing_key="huggingface-router",
+                    fallback_used=True,
+                )
+            except Exception:
+                pass
         if settings.openrouter_api_key:
             return _call_openai_compat(
                 prompt=prompt,

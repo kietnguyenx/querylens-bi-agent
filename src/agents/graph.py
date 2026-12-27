@@ -1,20 +1,31 @@
 # src/agents/graph.py
 import re
+import sqlite3
+from pathlib import Path
 
 from langgraph.graph import END, StateGraph
 
 from src.agents.sql_agent import active_schema_override, generate_sql_plan, heal_sql_plan
 from src.agents.state import AgentState
+from src.agents.strategy_agent import generate_strategy_brief
+from src.analytics.playbooks import run_auto_playbooks
+from src.config import DATA_DIR
 from src.guardrails.ast_validator import validate_sql_ast
 from src.guardrails.explain_gate import check_explain_cost_gate
 from src.guardrails.topical_guard import check_topical_guard
+from src.integrations.market_search import search_market_context
 from src.olap.driver_analysis import compute_driver_breakdown
 from src.olap.duckdb_engine import DuckDBEngine
 from src.olap.metric_registry import resolve_metrics
 
 _engine: DuckDBEngine | None = None
+_checkpoint_conn: sqlite3.Connection | None = None
+CHECKPOINT_DB_PATH = DATA_DIR / "langgraph_checkpoints.db"
 _DRIVER_QUERY_RE = re.compile(
     r"(?i)\b(tại\s*sao|nguyên\s*nhân|biến\s*động|kéo\s*giảm|kéo\s*tăng|driver|why)\b"
+)
+_STRATEGY_QUERY_RE = re.compile(
+    r"(?i)\b(chiến\s*lược|đề\s*xuất|marketing|giải\s*pháp|kế\s*hoạch|nên\s*làm\s*gì|tối\s*ưu|khuyến\s*nghị|strategy|recommend|action\s*plan|campaign|rfm)\b"
 )
 
 
@@ -65,7 +76,8 @@ def node_metric_resolver(state: AgentState) -> dict:
 
 
 def node_sql_generator(state: AgentState) -> dict:
-    history = state.get("conversation_history") or []
+    # Ưu tiên conversation_history tường minh; nếu trống thì tự lấy từ LangGraph SqliteSaver turn_memory
+    history = state.get("conversation_history") or state.get("turn_memory") or []
     plan = (
         generate_sql_plan(state["user_query"], state.get("matched_metrics", []), history)
         if history
@@ -81,6 +93,8 @@ def node_sql_generator(state: AgentState) -> dict:
         "insight_summary": plan.explanation,
         "retry_count": 0,
         "last_error": "",
+        "needs_cost_approval": False,
+        "cost_approval_message": "",
         "trace_steps": steps,
     }
 
@@ -90,19 +104,37 @@ def node_ast_and_explain(state: AgentState) -> dict:
     ast_res = validate_sql_ast(state.get("generated_sql", ""))
     if not ast_res.is_valid:
         steps.append(f"🚫 AST Validator: {ast_res.reason}")
-        return {"last_error": ast_res.reason, "trace_steps": steps}
+        return {"last_error": ast_res.reason, "needs_cost_approval": False, "trace_steps": steps}
 
     engine = get_engine()
-    gate_res = check_explain_cost_gate(engine.conn, ast_res.safe_sql, ast_res.referenced_tables)
+    gate_res = check_explain_cost_gate(
+        engine.conn,
+        ast_res.safe_sql,
+        ast_res.referenced_tables,
+        cost_approved=bool(state.get("cost_approved", False)),
+    )
+    if gate_res.needs_approval:
+        steps.append(f"⚡ HITL Cost-Gate: Tạm dừng xin xác nhận (~{gate_res.estimated_rows:,} dòng)")
+        return {
+            "safe_sql": ast_res.safe_sql,
+            "referenced_tables": ast_res.referenced_tables,
+            "estimated_rows": gate_res.estimated_rows,
+            "needs_cost_approval": True,
+            "cost_approval_message": gate_res.reason,
+            "last_error": "",
+            "trace_steps": steps,
+        }
     if not gate_res.passed:
         steps.append(f"⚡ EXPLAIN Cost-Gate: {gate_res.reason}")
-        return {"last_error": gate_res.reason, "trace_steps": steps}
+        return {"last_error": gate_res.reason, "needs_cost_approval": False, "trace_steps": steps}
 
     steps.append(f"✅ AST + EXPLAIN Gate: An toàn (~{gate_res.estimated_rows:,} dòng)")
     return {
         "safe_sql": ast_res.safe_sql,
         "referenced_tables": ast_res.referenced_tables,
         "estimated_rows": gate_res.estimated_rows,
+        "needs_cost_approval": False,
+        "cost_approval_message": "",
         "last_error": "",
         "trace_steps": steps,
     }
@@ -173,11 +205,16 @@ def node_execute_duckdb(state: AgentState) -> dict:
             if trace_note:
                 steps.append(trace_note)
 
+        # Lưu vào turn_memory để LangGraph SqliteSaver tự giữ ngữ cảnh đa lượt theo thread_id
+        prev_mem = list(state.get("turn_memory") or [])
+        prev_mem.append({"query": state.get("user_query", ""), "sql": state.get("safe_sql", "")})
+
         return {
             "query_result": df.to_dict(orient="records"),
             "latency_ms": latency_ms,
             "insight_summary": summary,
             "last_error": "",
+            "turn_memory": prev_mem[-3:],
             "trace_steps": steps,
         }
     except Exception as e:
@@ -198,7 +235,67 @@ def node_sql_healer(state: AgentState) -> dict:
     }
 
 
-def build_querylens_graph():
+def node_strategy_advisor(state: AgentState) -> dict:
+    """
+    Luồng thống nhất (DA/BA + Quản trị & Marketing):
+    - Mọi truy vấn có dữ liệu đều tự động chạy Python Playbooks (Pareto/Z-Score/RFM)
+      và xuất Kết luận + Phương án hành động trong cùng một báo cáo.
+    - Gọi LLM Strategy Agent khi câu hỏi yêu cầu tư vấn chiến lược/đề xuất chuyên sâu;
+      với truy vấn BI thông thường, tổng hợp nhanh 0-token trực tiếp từ số liệu Python.
+    """
+    rows = state.get("query_result") or []
+    if not rows:
+        return {}
+    steps = list(state.get("trace_steps", []))
+    playbooks = run_auto_playbooks(rows)
+    if playbooks:
+        pb_names = ", ".join(playbooks.keys())
+        steps.append(f"📈 Python Playbooks: Đã tính toán định lượng ({pb_names})")
+
+    market_ctx = None
+    if state.get("enable_market_search"):
+        market_ctx = search_market_context(
+            user_query=state.get("user_query", ""),
+            insight_summary=state.get("insight_summary", ""),
+            playbooks=playbooks,
+        )
+        if market_ctx:
+            src_cnt = len(market_ctx.get("sources") or [])
+            steps.append(f"🌐 Market Grounding: Đã đối chiếu bối cảnh thị trường ({src_cnt} nguồn trích dẫn)")
+
+    use_llm_strategy = bool(_STRATEGY_QUERY_RE.search(state.get("user_query", ""))) or bool(market_ctx)
+    brief = generate_strategy_brief(
+        user_query=state.get("user_query", ""),
+        rows=rows,
+        insight_summary=state.get("insight_summary", ""),
+        playbooks=playbooks,
+        use_llm=use_llm_strategy,
+        market_context=market_ctx,
+    )
+    mode_tag = "LLM Strategy Agent" if use_llm_strategy else "Python Playbooks (0-token)"
+    steps.append(
+        f"🎯 Kết luận & Đề xuất ({mode_tag}): {len(brief.marketing_strategies)} phương án hành động"
+    )
+    return {
+        "python_playbooks": playbooks,
+        "strategy_brief": brief.model_dump(),
+        "trace_steps": steps,
+    }
+
+
+def _create_sqlite_checkpointer(db_path: Path | str | None = None):
+    """Khởi tạo Native LangGraph SqliteSaver bền vững theo thread_id."""
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    target = Path(db_path) if db_path else CHECKPOINT_DB_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(target), check_same_thread=False)
+    saver = SqliteSaver(conn)
+    saver.setup()
+    return saver, conn
+
+
+def build_querylens_graph(use_checkpointer: bool = False, db_path: Path | str | None = None):
     g = StateGraph(AgentState)
     g.add_node("topical_guard", node_topical_guard)
     g.add_node("metric_resolver", node_metric_resolver)
@@ -206,18 +303,39 @@ def build_querylens_graph():
     g.add_node("ast_and_explain", node_ast_and_explain)
     g.add_node("execute_duckdb", node_execute_duckdb)
     g.add_node("sql_healer", node_sql_healer)
+    g.add_node("strategy_advisor", node_strategy_advisor)
+
+    def _route_after_ast(s: AgentState) -> str:
+        if s.get("needs_cost_approval"):
+            return END
+        max_r = int(s.get("max_retries", 2))
+        if s.get("last_error") and s.get("retry_count", 0) < max_r:
+            return "sql_healer"
+        if s.get("last_error"):
+            return END
+        return "execute_duckdb"
+
+    def _route_after_exec(s: AgentState) -> str:
+        max_r = int(s.get("max_retries", 2))
+        if s.get("last_error") and s.get("retry_count", 0) < max_r:
+            return "sql_healer"
+        if s.get("last_error"):
+            return END
+        return "strategy_advisor"
 
     g.set_entry_point("topical_guard")
     g.add_conditional_edges("topical_guard", lambda s: END if s.get("is_blocked") else "metric_resolver")
     g.add_conditional_edges("metric_resolver", lambda s: END if s.get("needs_clarification") else "sql_generator")
     g.add_edge("sql_generator", "ast_and_explain")
-    g.add_conditional_edges(
-        "ast_and_explain",
-        lambda s: "sql_healer" if (s.get("last_error") and s.get("retry_count", 0) < 2) else (END if s.get("last_error") else "execute_duckdb"),
-    )
-    g.add_conditional_edges(
-        "execute_duckdb",
-        lambda s: "sql_healer" if (s.get("last_error") and s.get("retry_count", 0) < 2) else END,
-    )
+    g.add_conditional_edges("ast_and_explain", _route_after_ast)
+    g.add_conditional_edges("execute_duckdb", _route_after_exec)
+    g.add_edge("strategy_advisor", END)
     g.add_edge("sql_healer", "ast_and_explain")
+
+    if use_checkpointer:
+        global _checkpoint_conn
+        saver, conn = _create_sqlite_checkpointer(db_path)
+        if db_path is None:
+            _checkpoint_conn = conn
+        return g.compile(checkpointer=saver)
     return g.compile()

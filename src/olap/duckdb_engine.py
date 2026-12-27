@@ -20,14 +20,38 @@ class DuckDBEngine:
         """Tạo cursor độc lập theo từng thread nhưng dùng chung toàn bộ Parquet Views trong bộ nhớ."""
         return self.conn.cursor()
 
-    def register_parquet_view(self, view_name: str, parquet_posix_path: str) -> None:
-        """Đăng ký View Parquet an toàn đa luồng (Thread-Safe)."""
+    def register_parquet_view(
+        self,
+        view_name: str,
+        parquet_posix_path: str,
+        exclude_columns: list[str] | None = None,
+    ) -> None:
+        """
+        Đăng ký View Parquet an toàn đa luồng (Thread-Safe).
+        Nếu có `exclude_columns` (Auto-PII), loại trừ trực tiếp ở tầng DuckDB View
+        bằng `SELECT * EXCLUDE (...)` để chống rò rỉ kể cả khi chạy `SELECT *`.
+        """
         with self._lock:
             cur = self.conn.cursor()
             try:
-                cur.execute(
-                    f"CREATE OR REPLACE VIEW {view_name} AS SELECT * FROM read_parquet('{parquet_posix_path}')"
-                )
+                if exclude_columns:
+                    safe_excl = ", ".join(f'"{c.replace(chr(34), "")}"' for c in exclude_columns if c)
+                    sql = (
+                        f"CREATE OR REPLACE VIEW {view_name} AS "
+                        f"SELECT * EXCLUDE ({safe_excl}) FROM read_parquet('{parquet_posix_path}')"
+                    )
+                else:
+                    sql = f"CREATE OR REPLACE VIEW {view_name} AS SELECT * FROM read_parquet('{parquet_posix_path}')"
+                cur.execute(sql)
+            finally:
+                cur.close()
+
+    def drop_view(self, view_name: str) -> None:
+        """Xóa DuckDB View an toàn đa luồng khi người dùng gỡ nguồn dữ liệu."""
+        with self._lock:
+            cur = self.conn.cursor()
+            try:
+                cur.execute(f"DROP VIEW IF EXISTS {view_name}")
             finally:
                 cur.close()
 

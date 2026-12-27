@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_model_name: str = "qwen/qwen-2.5-coder-32b-instruct:free"
+    hf_token: str = ""
+    hf_router_base_url: str = "https://router.huggingface.co/v1"
+    hf_router_model_name: str = "Qwen/Qwen3-Coder-30B-A3B-Instruct:fastest"
     vllm_base_url: str = "http://localhost:8001/v1"
     vllm_model_name: str = "querylens-qwen2.5-coder-7b"
 
@@ -33,6 +36,13 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
+
+    # External Alert / Report Delivery (Telegram Bot & Slack/Teams Webhook — tùy chọn)
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    slack_webhook_url: str = ""
+    # Optional Web Search API (Tavily 1,000 free/mo — fallback khi Gemini Search Grounding bị giới hạn Free Tier)
+    tavily_api_key: str = ""
 
     duckdb_memory_limit: str = "2GB"
     query_timeout_sec: int = 3

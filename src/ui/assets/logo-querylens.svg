@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ql-verm" x1="10" y1="14" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e35d3d"/>
+      <stop offset="100%" stop-color="#c04127"/>
+    </linearGradient>
+    <linearGradient id="ql-pine" x1="40" y1="4" x2="60" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2b8e6e"/>
+      <stop offset="100%" stop-color="#195c46"/>
+    </linearGradient>
+  </defs>
+  <!-- Precision Viewfinder Lens Brackets -->
+  <path d="M8 22V14Q8 8 14 8H22" stroke="#14171a" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8 42V50Q8 56 14 56H22" stroke="#14171a" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M42 56H50Q56 56 56 50V42" stroke="#14171a" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Signature 4-Point AI Sparkle Star (Vermilion + White Core) -->
+  <path d="M30 14Q32.5 31.5 50 34Q32.5 36.5 30 54Q27.5 36.5 10 34Q27.5 31.5 30 14Z" fill="url(#ql-verm)"/>
+  <path d="M30 26Q31 33 38 34Q31 35 30 42Q29 35 22 34Q29 33 30 26Z" fill="#ffffff"/>
+  <!-- Secondary Top-Right Sparkle (Deep Pine Guardrail Accent) -->
+  <path d="M50 4Q51.4 12.6 60 14Q51.4 15.4 50 24Q48.6 15.4 40 14Q48.6 12.6 50 4Z" fill="url(#ql-pine)"/>
+</svg>

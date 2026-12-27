@@ -9,13 +9,16 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Dữ liệu lớn & Database 
+# Dữ liệu lớn & Database (giữ 3 file Gold Mart ~100KB cho Sandbox & Cloud Deploy)
 data/raw/**/*.csv
 data/raw/**/*.zip
-data/parquet/**/*.parquet
+data/parquet/detail/*.parquet
 data/uploads/
+data/context_kb.json
 data/sessions.db
+data/langgraph_checkpoints.db*
 data/eval/benchmark_report.json
+data/eval/ablation_report.json
 *.duckdb
 *.duckdb.wal
 *.db

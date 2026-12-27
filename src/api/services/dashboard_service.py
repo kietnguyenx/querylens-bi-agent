@@ -6,6 +6,7 @@ import yaml
 from src.agents.graph import get_engine
 from src.api.services.upload_service import get_uploaded_datasets, register_existing_uploads
 from src.config import CONFIGS_DIR
+from src.connectors.manager import list_connectors, register_all_connectors
 
 
 def load_registry_fresh() -> dict[str, Any]:
@@ -48,9 +49,11 @@ def _compute_trend_delta(points: list[dict[str, Any]]) -> tuple[str, bool]:
 
 def build_dashboard_payload(dataset_id: str = "olist") -> dict[str, Any]:
     register_existing_uploads()
+    register_all_connectors()
     registry = load_registry_fresh()
     datasets_cfg = registry.get("datasets", {})
     uploaded_cfg = get_uploaded_datasets()
+    connectors_cfg = list_connectors()
 
     available_datasets = [
         {
@@ -58,17 +61,106 @@ def build_dashboard_payload(dataset_id: str = "olist") -> dict[str, Any]:
             "name": v.get("name", k),
             "badge": v.get("badge", "Parquet"),
             "subtitle": v.get("subtitle", ""),
+            "removable": True,
         }
-        for k, v in datasets_cfg.items()
+        for k, v in connectors_cfg.items()
     ] + [
         {
             "id": k,
             "name": v.get("name", k),
             "badge": v.get("badge", "CSV"),
             "subtitle": v.get("subtitle", ""),
+            "removable": True,
         }
         for k, v in uploaded_cfg.items()
+    ] + [
+        {
+            "id": k,
+            "name": v.get("name", k),
+            "badge": v.get("badge", "Parquet"),
+            "subtitle": v.get("subtitle", ""),
+            "removable": False,
+        }
+        for k, v in datasets_cfg.items()
     ]
+
+    # Nếu người dùng đang chọn nguồn Enterprise Connector (Multi-Sheet Excel / Postgres / MySQL / SQLite)
+    if dataset_id in connectors_cfg:
+        cn = connectors_cfg[dataset_id]
+        engine = get_engine()
+        tables_info = cn.get("tables_info") or {}
+        first_tbl = next(iter(tables_info.keys()), "")
+        first_info = tables_info.get(first_tbl, {})
+        num_cols = first_info.get("numeric_cols", [])
+        dim_cols = first_info.get("dim_cols", [])
+        total_ms = 0.0
+
+        main_label = "TỔNG BẢN GHI KẾT NỐI"
+        main_val = _format_metric(cn.get("row_count", 0))
+        trend_points = []
+        if first_tbl and num_cols:
+            col = num_cols[0]
+            main_label = f"TỔNG {col.upper()} ({first_tbl})"
+            try:
+                df_sum, ms = engine.execute_safe(f'SELECT ROUND(SUM("{col}"), 2) FROM {first_tbl}')
+                total_ms += ms
+                if not df_sum.empty:
+                    main_val = _format_metric(df_sum.iloc[0, 0])
+            except Exception:
+                pass
+            if dim_cols:
+                dcol = dim_cols[0]
+                try:
+                    df_t, ms = engine.execute_safe(
+                        f'SELECT CAST("{dcol}" AS VARCHAR) AS lbl, ROUND(SUM("{col}"), 2) AS v '
+                        f'FROM {first_tbl} GROUP BY 1 ORDER BY 2 DESC LIMIT 6'
+                    )
+                    total_ms += ms
+                    trend_points = [
+                        {"label": str(r.iloc[0])[:10], "value": float(r.iloc[1] or 0)}
+                        for _, r in df_t.iterrows()
+                    ]
+                except Exception:
+                    pass
+
+        pii_cnt = len(cn.get("pii_columns") or {})
+        return {
+            "dataset": dataset_id,
+            "latency_ms": round(total_ms, 1),
+            "available_datasets": available_datasets,
+            "hero": {
+                "line1": f"Phân tích & Hoạch định: {cn['name']}.",
+                "highlight": "SQL kiểm định & Chiến lược",
+                "line2": "từ dữ liệu doanh nghiệp.",
+                "placeholder": f"Hỏi số liệu hoặc yêu cầu đề xuất chiến lược Marketing trên {len(tables_info)} bảng đã kết nối...",
+            },
+            "sample_questions": cn.get("sample_questions", []),
+            "kpis": {
+                "main": {
+                    "label": main_label,
+                    "value": main_val,
+                    "delta": f"{cn.get('badge', 'DB')} Read-Only",
+                    "delta_positive": True,
+                    "trend": trend_points,
+                },
+                "sec1": {
+                    "label": "SỐ BẢNG ĐÃ ĐỒNG BỘ",
+                    "value": str(len(tables_info)),
+                    "delta": f"{_format_metric(cn.get('row_count', 0))} dòng",
+                    "delta_positive": True,
+                    "bar_pct": min(100, max(25, len(tables_info) * 18)),
+                    "bar_color": "pine",
+                },
+                "sec2": {
+                    "label": "CỘT PII TỰ ĐỘNG KHÓA",
+                    "value": str(pii_cnt),
+                    "delta": "Auto-PII Guard",
+                    "delta_positive": True,
+                    "bar_pct": min(100, max(15, pii_cnt * 20)),
+                    "bar_color": "pine" if pii_cnt == 0 else "vermilion",
+                },
+            },
+        }
 
     # Nếu người dùng đang chọn một bộ dữ liệu vừa upload (.csv / .parquet)
     if dataset_id in uploaded_cfg:

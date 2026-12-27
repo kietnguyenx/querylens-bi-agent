@@ -68,5 +68,215 @@
     "query": "Top 5 bang khách hàng (customer_state) có số lượng khách hàng đông nhất từ detail_customers",
     "selected_metric": null,
     "gold_sql": "SELECT customer_state, COUNT(*) AS customer_count FROM detail_customers GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-11",
+    "category": "aggregation",
+    "query": "Tổng số đơn hàng đã giao thành công trong năm 2017 từ gold_daily_sales là bao nhiêu?",
+    "selected_metric": null,
+    "gold_sql": "SELECT SUM(delivered_orders) AS delivered_orders FROM gold_daily_sales WHERE order_date >= DATE '2017-01-01' AND order_date < DATE '2018-01-01'"
+  },
+  {
+    "id": "GQ-12",
+    "category": "aggregation",
+    "query": "Tổng doanh thu thuần trong năm 2018 từ gold_daily_sales là bao nhiêu?",
+    "selected_metric": "net_revenue",
+    "gold_sql": "SELECT ROUND(SUM(net_revenue), 2) AS net_revenue FROM gold_daily_sales WHERE order_date >= DATE '2018-01-01' AND order_date < DATE '2019-01-01'"
+  },
+  {
+    "id": "GQ-13",
+    "category": "aggregation",
+    "query": "Tổng doanh thu thuần trong quý 1 năm 2018 (từ tháng 1 đến hết tháng 3) từ gold_daily_sales",
+    "selected_metric": "net_revenue",
+    "gold_sql": "SELECT ROUND(SUM(net_revenue), 2) AS net_revenue FROM gold_daily_sales WHERE order_date >= DATE '2018-01-01' AND order_date < DATE '2018-04-01'"
+  },
+  {
+    "id": "GQ-14",
+    "category": "aggregation",
+    "query": "Tổng số đơn bị hủy (canceled_orders) trong năm 2018 từ gold_daily_sales",
+    "selected_metric": null,
+    "gold_sql": "SELECT SUM(canceled_orders) AS canceled_orders FROM gold_daily_sales WHERE order_date >= DATE '2018-01-01' AND order_date < DATE '2019-01-01'"
+  },
+  {
+    "id": "GQ-15",
+    "category": "aggregation",
+    "query": "Có bao nhiêu danh mục sản phẩm khác nhau trong bảng gold_category_performance?",
+    "selected_metric": null,
+    "gold_sql": "SELECT COUNT(DISTINCT category_name) AS category_count FROM gold_category_performance"
+  },
+  {
+    "id": "GQ-16",
+    "category": "aggregation",
+    "query": "Có bao nhiêu nhà bán hàng khác nhau trong bảng gold_seller_metrics?",
+    "selected_metric": null,
+    "gold_sql": "SELECT COUNT(DISTINCT seller_id) AS seller_count FROM gold_seller_metrics"
+  },
+  {
+    "id": "GQ-17",
+    "category": "rate",
+    "query": "Tỷ lệ giao hàng trễ trong năm 2018 từ gold_daily_sales là bao nhiêu phần trăm?",
+    "selected_metric": "late_delivery_rate",
+    "gold_sql": "SELECT ROUND(SUM(late_orders) * 100.0 / NULLIF(SUM(delivered_orders), 0), 2) AS late_delivery_rate FROM gold_daily_sales WHERE order_date >= DATE '2018-01-01' AND order_date < DATE '2019-01-01'"
+  },
+  {
+    "id": "GQ-18",
+    "category": "rate",
+    "query": "Tỷ lệ hủy đơn trong năm 2017 từ gold_daily_sales là bao nhiêu phần trăm?",
+    "selected_metric": "cancellation_rate",
+    "gold_sql": "SELECT ROUND(SUM(canceled_orders) * 100.0 / NULLIF(SUM(total_orders), 0), 2) AS cancellation_rate FROM gold_daily_sales WHERE order_date >= DATE '2017-01-01' AND order_date < DATE '2018-01-01'"
+  },
+  {
+    "id": "GQ-19",
+    "category": "rate",
+    "query": "Tỷ lệ đánh giá 5 sao trên tổng số lượt đánh giá trong bảng detail_reviews là bao nhiêu phần trăm?",
+    "selected_metric": null,
+    "gold_sql": "SELECT ROUND(SUM(CASE WHEN review_score = 5 THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(*), 0), 2) AS five_star_rate FROM detail_reviews"
+  },
+  {
+    "id": "GQ-20",
+    "category": "rate",
+    "query": "Điểm đánh giá trung bình (review_score) toàn sàn trong bảng detail_reviews là bao nhiêu?",
+    "selected_metric": null,
+    "gold_sql": "SELECT ROUND(AVG(review_score), 2) AS avg_review_score FROM detail_reviews"
+  },
+  {
+    "id": "GQ-21",
+    "category": "ranking",
+    "query": "Top 10 danh mục có doanh thu gộp (gross_revenue) cao nhất từ gold_category_performance",
+    "selected_metric": "gross_revenue",
+    "gold_sql": "SELECT category_name, ROUND(SUM(gross_revenue), 2) AS gross_revenue FROM gold_category_performance GROUP BY 1 ORDER BY 2 DESC LIMIT 10"
+  },
+  {
+    "id": "GQ-22",
+    "category": "ranking",
+    "query": "Top 5 nhà bán hàng có nhiều đơn giao trễ (late_orders) nhất từ gold_seller_metrics",
+    "selected_metric": null,
+    "gold_sql": "SELECT seller_id, late_orders FROM gold_seller_metrics ORDER BY late_orders DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-23",
+    "category": "ranking",
+    "query": "Top 5 nhà bán hàng có tổng số đơn hàng cao nhất từ gold_seller_metrics",
+    "selected_metric": null,
+    "gold_sql": "SELECT seller_id, total_orders FROM gold_seller_metrics ORDER BY total_orders DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-24",
+    "category": "ranking",
+    "query": "Thống kê tổng giá trị thanh toán theo từng phương thức thanh toán (payment_type) từ detail_payments",
+    "selected_metric": null,
+    "gold_sql": "SELECT payment_type, ROUND(SUM(payment_value), 2) AS total_payment FROM detail_payments GROUP BY 1 ORDER BY 2 DESC"
+  },
+  {
+    "id": "GQ-25",
+    "category": "ranking",
+    "query": "Số lượng lượt đánh giá theo từng mức điểm review_score trong detail_reviews",
+    "selected_metric": null,
+    "gold_sql": "SELECT review_score, COUNT(*) AS review_count FROM detail_reviews GROUP BY 1 ORDER BY 1 DESC"
+  },
+  {
+    "id": "GQ-26",
+    "category": "ranking",
+    "query": "Top 5 thành phố (customer_city) có nhiều khách hàng nhất trong bảng detail_customers",
+    "selected_metric": null,
+    "gold_sql": "SELECT customer_city, COUNT(*) AS customer_count FROM detail_customers GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-27",
+    "category": "ranking",
+    "query": "Top 5 danh mục có trọng lượng sản phẩm trung bình (product_weight_g) nặng nhất từ detail_products",
+    "selected_metric": null,
+    "gold_sql": "SELECT category_name, ROUND(AVG(product_weight_g), 2) AS avg_weight_g FROM detail_products WHERE category_name IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-28",
+    "category": "ranking",
+    "query": "Top 5 danh mục sản phẩm có số lượng sản phẩm (product_id) nhiều nhất từ detail_products",
+    "selected_metric": null,
+    "gold_sql": "SELECT category_name, COUNT(*) AS product_count FROM detail_products WHERE category_name IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-29",
+    "category": "timeseries",
+    "query": "Thống kê doanh thu thuần theo từng tháng trong năm 2017 từ gold_daily_sales",
+    "selected_metric": "net_revenue",
+    "gold_sql": "SELECT strftime(order_date, '%Y-%m') AS order_month, ROUND(SUM(net_revenue), 2) AS net_revenue FROM gold_daily_sales WHERE order_date >= DATE '2017-01-01' AND order_date < DATE '2018-01-01' GROUP BY 1 ORDER BY 1"
+  },
+  {
+    "id": "GQ-30",
+    "category": "timeseries",
+    "query": "Thống kê tổng số đơn hàng và tỷ lệ giao trễ theo từng tháng trong năm 2018 từ gold_daily_sales",
+    "selected_metric": "late_delivery_rate",
+    "gold_sql": "SELECT strftime(order_date, '%Y-%m') AS order_month, SUM(total_orders) AS total_orders, ROUND(SUM(late_orders) * 100.0 / NULLIF(SUM(delivered_orders), 0), 2) AS late_delivery_rate FROM gold_daily_sales WHERE order_date >= DATE '2018-01-01' AND order_date < DATE '2019-01-01' GROUP BY 1 ORDER BY 1"
+  },
+  {
+    "id": "GQ-31",
+    "category": "timeseries",
+    "query": "Thống kê doanh thu thuần theo từng năm từ bảng gold_daily_sales",
+    "selected_metric": "net_revenue",
+    "gold_sql": "SELECT strftime(order_date, '%Y') AS order_year, ROUND(SUM(net_revenue), 2) AS net_revenue FROM gold_daily_sales GROUP BY 1 ORDER BY 1"
+  },
+  {
+    "id": "GQ-32",
+    "category": "timeseries",
+    "query": "Tháng nào có doanh thu thuần cao nhất từ trước đến nay trong bảng gold_daily_sales?",
+    "selected_metric": "net_revenue",
+    "gold_sql": "SELECT strftime(order_date, '%Y-%m') AS order_month, ROUND(SUM(net_revenue), 2) AS net_revenue FROM gold_daily_sales GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "GQ-33",
+    "category": "join",
+    "query": "Top 5 bang (customer_state) có số đơn hàng cao nhất trong năm 2018 bằng cách nối detail_orders và detail_customers",
+    "selected_metric": null,
+    "gold_sql": "SELECT c.customer_state, COUNT(*) AS order_count FROM detail_orders o JOIN detail_customers c ON o.customer_id = c.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01' GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-34",
+    "category": "join",
+    "query": "Thống kê tổng giá trị thanh toán theo payment_type trong năm 2018 bằng cách nối detail_orders và detail_payments",
+    "selected_metric": null,
+    "gold_sql": "SELECT p.payment_type, ROUND(SUM(p.payment_value), 2) AS total_payment FROM detail_orders o JOIN detail_payments p ON o.order_id = p.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01' GROUP BY 1 ORDER BY 2 DESC"
+  },
+  {
+    "id": "GQ-35",
+    "category": "join",
+    "query": "Điểm đánh giá trung bình theo trạng thái đơn hàng (order_status) trong năm 2018 bằng cách nối detail_orders và detail_reviews",
+    "selected_metric": null,
+    "gold_sql": "SELECT o.order_status, ROUND(AVG(r.review_score), 2) AS avg_score FROM detail_orders o JOIN detail_reviews r ON o.order_id = r.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01' GROUP BY 1 ORDER BY 2 DESC"
+  },
+  {
+    "id": "GQ-36",
+    "category": "join",
+    "query": "Top 5 danh mục có tổng phí vận chuyển (freight_value) cao nhất trong năm 2018 bằng cách nối detail_order_items và detail_products",
+    "selected_metric": null,
+    "gold_sql": "SELECT p.category_name, ROUND(SUM(oi.freight_value), 2) AS total_freight FROM detail_order_items oi JOIN detail_products p ON oi.product_id = p.product_id WHERE oi.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND oi.order_purchase_timestamp < TIMESTAMP '2019-01-01' AND p.category_name IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-37",
+    "category": "join",
+    "query": "Số lượng đơn hàng theo từng trạng thái order_status trong quý 2 năm 2018 từ detail_orders",
+    "selected_metric": null,
+    "gold_sql": "SELECT order_status, COUNT(*) AS order_count FROM detail_orders WHERE order_purchase_timestamp >= TIMESTAMP '2018-04-01' AND order_purchase_timestamp < TIMESTAMP '2018-07-01' GROUP BY 1 ORDER BY 2 DESC"
+  },
+  {
+    "id": "GQ-38",
+    "category": "window",
+    "query": "Tính tăng trưởng doanh thu thuần theo từng tháng (MoM %) trong nửa đầu năm 2018 từ gold_daily_sales",
+    "selected_metric": "net_revenue",
+    "gold_sql": "WITH m AS (SELECT strftime(order_date, '%Y-%m') AS order_month, ROUND(SUM(net_revenue), 2) AS net_revenue FROM gold_daily_sales WHERE order_date >= DATE '2018-01-01' AND order_date < DATE '2018-07-01' GROUP BY 1) SELECT order_month, net_revenue, ROUND((net_revenue - LAG(net_revenue) OVER (ORDER BY order_month)) * 100.0 / NULLIF(LAG(net_revenue) OVER (ORDER BY order_month), 0), 2) AS mom_growth_pct FROM m ORDER BY order_month"
+  },
+  {
+    "id": "GQ-39",
+    "category": "window",
+    "query": "Tính tỷ trọng (%) doanh thu thuần của top 5 danh mục so với tổng doanh thu toàn sàn từ gold_category_performance",
+    "selected_metric": "net_revenue",
+    "gold_sql": "WITH cat AS (SELECT category_name, SUM(net_revenue) AS rev FROM gold_category_performance GROUP BY 1) SELECT category_name, ROUND(rev, 2) AS net_revenue, ROUND(rev * 100.0 / SUM(rev) OVER (), 2) AS share_pct FROM cat ORDER BY rev DESC LIMIT 5"
+  },
+  {
+    "id": "GQ-40",
+    "category": "kpi",
+    "query": "Số kỳ trả góp trung bình (payment_installments) theo từng loại phương thức thanh toán từ detail_payments",
+    "selected_metric": null,
+    "gold_sql": "SELECT payment_type, ROUND(AVG(payment_installments), 2) AS avg_installments FROM detail_payments GROUP BY 1 ORDER BY 2 DESC"
   }
 ]

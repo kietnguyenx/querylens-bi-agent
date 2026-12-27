@@ -112,6 +112,19 @@ def save_workspace_session(
         )
 
 
+def delete_workspace_session(workspace_id: str, session_id: str) -> bool:
+    ws = _validate_ws_id(workspace_id)
+    sid = (session_id or "").strip()
+    if not sid:
+        return False
+    with _get_conn() as conn:
+        cur = conn.execute(
+            "DELETE FROM workspace_sessions WHERE workspace_id = ? AND id = ?",
+            (ws, sid),
+        )
+        return cur.rowcount > 0
+
+
 def clear_workspace_sessions(workspace_id: str) -> None:
     ws = _validate_ws_id(workspace_id)
     with _get_conn() as conn:

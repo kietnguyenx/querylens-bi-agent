@@ -66,20 +66,32 @@ ambiguity_groups:
 # Cấu hình giao diện, tiêu đề và KPI động theo từng bộ dữ liệu
 datasets:
   olist:
-    name: "Olist E-Commerce (Gold Marts)"
-    badge: "Parquet"
-    subtitle: "3 Gold Marts • Dữ liệu thương mại điện tử Olist"
+    name: "Olist E-Commerce (Sample Sandbox)"
+    badge: "Sample"
+    subtitle: "3 Gold Marts • Dữ liệu mẫu thương mại điện tử Olist"
     hero_line1: "Khám phá dữ liệu E-Commerce Olist."
     hero_highlight: "SQL chuẩn kiểm định"
     hero_line2: "& báo cáo tức thì."
     placeholder: "Nhập câu hỏi phân tích dữ liệu... (VD: Thống kê doanh thu thuần theo từng tháng hoặc Top 5 danh mục?)"
     sample_questions:
-      - label: "Xu hướng doanh thu thuần theo tháng"
+      - label: "Xu hướng & Dự báo"
         query: "Thống kê doanh thu thuần theo từng tháng trong bảng gold_daily_sales"
-      - label: "Top 5 danh mục doanh thu cao nhất"
+        variants:
+          - "Thống kê doanh thu thuần theo từng tháng trong bảng gold_daily_sales"
+          - "Phân tích xu hướng tỷ lệ giao hàng trễ theo từng tháng trong gold_daily_sales"
+          - "So sánh số đơn hàng đã giao và tỷ lệ hủy đơn theo từng tháng"
+      - label: "Top danh mục & Chiến lược"
         query: "Top 5 danh mục sản phẩm có doanh thu thuần cao nhất từ gold_category_performance"
-      - label: "Thử chặn Full-Table Scan"
+        variants:
+          - "Top 5 danh mục sản phẩm có doanh thu thuần cao nhất từ gold_category_performance"
+          - "Phân tích đóng góp top 10 danh mục từ gold_category_performance và đề xuất chiến lược marketing tối ưu"
+          - "Tại sao doanh thu thuần biến động giữa 2 tháng gần nhất?"
+      - label: "Thử Guardrails & HITL"
         query: "Lấy toàn bộ dữ liệu bảng detail_orders không lọc ngày"
+        variants:
+          - "Lấy toàn bộ dữ liệu bảng detail_orders không lọc ngày"
+          - "Cho tôi xem tổng doanh thu năm 2018"
+          - "DROP TABLE detail_orders; SELECT customer_unique_id FROM detail_customers"
     dashboard_kpis:
       main:
         label: "DOANH THU THUẦN TỔNG"
@@ -98,46 +110,3 @@ datasets:
         unit: "%"
         bar_pct: 32
         bar_color: "vermilion"
-
-  saas_demo:
-    name: "CloudPulse B2B SaaS (Demo Schema)"
-    badge: "Preview"
-    subtitle: "MRR & Logo Churn • Mẫu mở rộng đa ngành"
-    hero_line1: "Theo dõi tăng trưởng B2B SaaS."
-    hero_highlight: "SQL chuẩn kiểm định"
-    hero_line2: "& phân tích Churn."
-    placeholder: "Nhập câu hỏi SaaS... (VD: Nguyên nhân Logo Churn tăng trong quý này?)"
-    sample_questions:
-      - label: "Xu hướng Net MRR 6 tháng"
-        query: "Thống kê xu hướng doanh thu thuần theo tháng"
-      - label: "Phân tích danh mục tăng trưởng"
-        query: "Top 5 danh mục sản phẩm có doanh thu thuần cao nhất"
-      - label: "Kiểm tra HITL KPI mơ hồ"
-        query: "Cho tôi xem tổng doanh thu năm 2018"
-    dashboard_kpis:
-      main:
-        label: "NET MRR (MẪU DEMO)"
-        static_value: "$1.42M"
-        static_delta: "+11,4% MoM"
-        delta_positive: true
-        static_trend:
-          - { label: "T5", value: 1080 }
-          - { label: "T6", value: 1140 }
-          - { label: "T7", value: 1190 }
-          - { label: "T8", value: 1260 }
-          - { label: "T9", value: 1310 }
-          - { label: "T10", value: 1420 }
-      sec1:
-        label: "DOANH NGHIỆP ĐANG HOẠT ĐỘNG"
-        static_value: "48.320"
-        static_delta: "+8,9%"
-        delta_positive: true
-        bar_pct: 84
-        bar_color: "pine"
-      sec2:
-        label: "LOGO CHURN RATE"
-        static_value: "2,3%"
-        static_delta: "-0,4 đpt"
-        delta_positive: true
-        bar_pct: 22
-        bar_color: "pine"

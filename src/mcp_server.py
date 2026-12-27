@@ -173,5 +173,25 @@ def run_driver_breakdown(
     }
 
 
+@mcp.tool()
+def run_analytics_playbooks(sql: str) -> dict[str, Any]:
+    """
+    Thực thi truy vấn an toàn qua AST + EXPLAIN + DuckDB rồi chạy tự động
+    các Python Analytical Playbooks (Pareto 80/20, Z-Score Anomaly Detection, RFM Segmentation).
+    """
+    from src.analytics.playbooks import run_auto_playbooks
+
+    query_res = run_safe_olap_query.fn(sql) if hasattr(run_safe_olap_query, "fn") else run_safe_olap_query(sql)
+    if not query_res.get("ok"):
+        return query_res
+    playbooks = run_auto_playbooks(query_res.get("rows", []))
+    return {
+        "ok": True,
+        "row_count": query_res["row_count"],
+        "latency_ms": query_res["latency_ms"],
+        "playbooks": playbooks,
+    }
+
+
 if __name__ == "__main__":
     mcp.run()

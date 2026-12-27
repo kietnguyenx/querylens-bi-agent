@@ -13,6 +13,9 @@ export async function postQuery({
   selectedMetric = null,
   model = 'gemini',
   dataset = 'olist',
+  workspaceId = null,
+  costApproved = false,
+  enableMarketSearch = false,
   conversationHistory = [],
 }) {
   const resp = await fetch('/api/query', {
@@ -23,6 +26,9 @@ export async function postQuery({
       selected_metric: selectedMetric,
       model,
       dataset,
+      workspace_id: workspaceId,
+      cost_approved: costApproved,
+      enable_market_search: enableMarketSearch,
       conversation_history: conversationHistory,
     }),
   });
@@ -37,6 +43,9 @@ export async function streamQuery({
   selectedMetric = null,
   model = 'gemini',
   dataset = 'olist',
+  workspaceId = null,
+  costApproved = false,
+  enableMarketSearch = false,
   conversationHistory = [],
   onStep,
 }) {
@@ -48,11 +57,23 @@ export async function streamQuery({
       selected_metric: selectedMetric,
       model,
       dataset,
+      workspace_id: workspaceId,
+      cost_approved: costApproved,
+      enable_market_search: enableMarketSearch,
       conversation_history: conversationHistory,
     }),
   });
   if (!resp.ok || !resp.body) {
-    return postQuery({ query, selectedMetric, model, dataset, conversationHistory });
+    return postQuery({
+      query,
+      selectedMetric,
+      model,
+      dataset,
+      workspaceId,
+      costApproved,
+      enableMarketSearch,
+      conversationHistory,
+    });
   }
 
   const reader = resp.body.getReader();
@@ -149,6 +170,12 @@ export async function pushWorkspaceSession(workspaceId, entry) {
   });
 }
 
+export async function deleteRemoteWorkspaceSession(workspaceId, sessionId) {
+  await fetch(`/api/sessions/${encodeURIComponent(workspaceId)}/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function clearRemoteWorkspaceSessions(workspaceId) {
   await fetch(`/api/sessions/${encodeURIComponent(workspaceId)}`, {
     method: 'DELETE',
@@ -167,4 +194,116 @@ export async function uploadDatasetFile(file) {
     throw new Error(data.detail || `Lỗi tải lên (${resp.status})`);
   }
   return data.dataset;
+}
+
+export async function connectExternalDatabase({ name, dbType, connectionUri }) {
+  const resp = await fetch('/api/connectors/database', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name,
+      db_type: dbType,
+      connection_uri: connectionUri,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `Không thể kết nối DB (${resp.status})`);
+  }
+  return data.dataset;
+}
+
+export async function connectGoogleSheet({ name, sheetUrl }) {
+  const resp = await fetch('/api/connectors/gsheet', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, sheet_url: sheetUrl }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `Không thể tải Google Sheet (${resp.status})`);
+  }
+  return data.dataset;
+}
+
+export async function fetchConnectorsAndUploads() {
+  const resp = await fetch('/api/connectors');
+  if (!resp.ok) return { connectors: [], uploads: [] };
+  return resp.json();
+}
+
+export async function deleteDataSource(sourceId) {
+  const resp = await fetch(`/api/connectors/${encodeURIComponent(sourceId)}`, { method: 'DELETE' });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `Không thể xóa nguồn dữ liệu (${resp.status})`);
+  }
+  return data;
+}
+
+export async function fetchContextDocs() {
+  const resp = await fetch('/api/context');
+  if (!resp.ok) return [];
+  const data = await resp.json();
+  return data.docs || [];
+}
+
+export async function addContextDoc({ title, content }) {
+  const resp = await fetch('/api/context', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, content }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `Không thể lưu bối cảnh KPI (${resp.status})`);
+  }
+  return data.doc;
+}
+
+export async function uploadContextFile(file) {
+  const form = new FormData();
+  form.append('file', file);
+  const resp = await fetch('/api/context/upload', {
+    method: 'POST',
+    body: form,
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `Không thể tải file bối cảnh (${resp.status})`);
+  }
+  return data.doc;
+}
+
+export async function deleteContextDoc(docId) {
+  await fetch(`/api/context/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+}
+
+export async function sendReportNotification({
+  channel,
+  query,
+  dataset,
+  insightSummary,
+  strategyBrief,
+  pythonPlaybooks,
+  latencyMs,
+}) {
+  const resp = await fetch('/api/integrations/notify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      channel,
+      query,
+      dataset,
+      insight_summary: insightSummary,
+      strategy_brief: strategyBrief,
+      python_playbooks: pythonPlaybooks,
+      latency_ms: latencyMs,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `Không thể gửi báo cáo (${resp.status})`);
+  }
+  return data;
 }

@@ -22,12 +22,22 @@ def validate_sql_ast(sql: str) -> ASTValidationResult:
     dialect = policy.get("dialect", "duckdb")
 
     allowed_tables = {t.lower() for t in sec["allowed_tables"]}
+    forbidden_cols = {c.lower() for c in sec.get("forbidden_columns", [])}
     try:
-        from src.api.services.upload_service import get_uploaded_table_names
+        from src.api.services.upload_service import get_uploaded_datasets, get_uploaded_table_names
+
         allowed_tables |= {t.lower() for t in get_uploaded_table_names()}
+        for meta in get_uploaded_datasets().values():
+            forbidden_cols |= {c.lower() for c in (meta.get("pii_columns") or {}).keys()}
     except Exception:
         pass
-    forbidden_cols = {c.lower() for c in sec.get("forbidden_columns", [])}
+    try:
+        from src.connectors.manager import get_dynamic_allowed_tables, get_dynamic_pii_columns
+
+        allowed_tables |= get_dynamic_allowed_tables()
+        forbidden_cols |= get_dynamic_pii_columns()
+    except Exception:
+        pass
     forbidden_funcs = {f.lower() for f in sec.get("forbidden_functions", [])}
     default_limit = int(sec.get("default_limit", 100))
     max_limit = int(sec.get("max_limit", 1000))

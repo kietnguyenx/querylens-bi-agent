@@ -5,6 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QueryLens — Precision Data Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="/static/assets/logo-querylens.svg" />
   <link rel="stylesheet" href="/static/css/tokens.css" />
   <link rel="stylesheet" href="/static/css/components.css" />
   <link rel="stylesheet" href="/static/css/workbench.css" />
@@ -18,8 +19,25 @@
     <header class="topbar">
       <div class="tb-left">
         <div class="brand" id="brandHome" title="Về trang Khám phá">
-          <div class="brand-prism"></div>
-          <span class="brand-title">QueryLens</span>
+          <svg class="brand-logo-svg" width="30" height="30" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="ql-nav-verm" x1="10" y1="14" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#e35d3d" />
+                <stop offset="100%" stop-color="#c04127" />
+              </linearGradient>
+              <linearGradient id="ql-nav-pine" x1="40" y1="4" x2="60" y2="24" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#2b8e6e" />
+                <stop offset="100%" stop-color="#195c46" />
+              </linearGradient>
+            </defs>
+            <path d="M8 22V14Q8 8 14 8H22" stroke="#14171a" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M8 42V50Q8 56 14 56H22" stroke="#14171a" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M42 56H50Q56 56 56 50V42" stroke="#14171a" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path class="brand-star-main" d="M30 14Q32.5 31.5 50 34Q32.5 36.5 30 54Q27.5 36.5 10 34Q27.5 31.5 30 14Z" fill="url(#ql-nav-verm)" />
+            <path d="M30 26Q31 33 38 34Q31 35 30 42Q29 35 22 34Q29 33 30 26Z" fill="#ffffff" />
+            <path class="brand-star-mini" d="M50 4Q51.4 12.6 60 14Q51.4 15.4 50 24Q48.6 15.4 40 14Q48.6 12.6 50 4Z" fill="url(#ql-nav-pine)" />
+          </svg>
+          <span class="brand-title">Query<span class="brand-accent">Lens</span></span>
         </div>
         <div class="divider-v"></div>
 
@@ -69,7 +87,25 @@
                 </div>
                 <div>
                   <div class="dd-opt-title">Gemini 3.5 Flash-Lite <span class="dd-badge cloud">Auto-Fallback</span></div>
-                  <div class="dd-opt-sub">Cloud chính • Tự dự phòng OpenRouter khi 429</div>
+                  <div class="dd-opt-sub">Cloud chính • Dự phòng HF Router → OpenRouter</div>
+                </div>
+              </div>
+              <svg class="dd-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.6" stroke-linecap="round">
+                <path d="M5 13l4 4L19 7" />
+              </svg>
+            </button>
+            <button type="button" class="dd-option" data-value="huggingface" data-label="HF Qwen3-Coder 30B"
+              data-mode="cloud">
+              <div class="dd-opt-left">
+                <div class="dd-opt-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="12 2 15 9 22 9.5 16.5 14 18 21 12 17.5 6 21 7.5 14 2 9.5 9 9 12 2" />
+                  </svg>
+                </div>
+                <div>
+                  <div class="dd-opt-title">Hugging Face Router <span class="dd-badge cloud">Open-Weight</span></div>
+                  <div class="dd-opt-sub">Qwen3-Coder-30B-A3B / DeepSeek-R1 (HF_TOKEN)</div>
                 </div>
               </div>
               <svg class="dd-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -155,10 +191,16 @@
             <div class="cmd-hints" id="sampleQuestionChips">
               <!-- Hydrated dynamically per dataset -->
             </div>
-            <button type="button" class="btn-run" id="btnRunQuery">
-              <span>Chạy phân tích</span>
-              <span class="mono" style="font-size:11px; opacity:0.85;">↵</span>
-            </button>
+            <div class="cmd-right-actions">
+              <button type="button" class="btn-market-toggle" id="btnToggleMarketSearch" aria-pressed="false"
+                title="Bật Google Search Grounding để đối chiếu số liệu nội bộ với bối cảnh thị trường kèm URL trích dẫn">
+                <span>Web Grounding</span>
+              </button>
+              <button type="button" class="btn-run" id="btnRunQuery">
+                <span>Chạy phân tích</span>
+                <span class="mono" style="font-size:11px; opacity:0.85;">↵</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -237,7 +279,7 @@
         <div class="query-ribbon">
           <div class="ribbon-q">
             <button type="button" class="btn-back-paper" id="btnBackHome">← Khám phá</button>
-            <span class="ribbon-title" id="wbQueryTitle">Chưa có truy vấn nào — hãy đặt câu hỏi ở trang Khám phá</span>
+            <span class="ribbon-title" id="wbQueryTitle">Sẵn sàng phân tích — đặt câu hỏi bên phải, chọn Lịch sử hoặc chạy SQL bên dưới</span>
           </div>
           <div class="ribbon-actions">
             <span class="guard-ok" id="wbGuardBadge" style="padding:5px 9px;">✓ 3/3 Guardrails</span>
@@ -281,7 +323,7 @@
             </div>
 
             <!-- SQL Lineage & Interactive SQL Editor Card -->
-            <div class="ev-card">
+            <div class="ev-card" id="sqlEditorCard">
               <div class="ev-head" style="margin-bottom:10px;">
                 <div>
                   <div class="ev-title">SQL Lineage &amp; Trình chạy SQL kiểm định</div>
@@ -292,7 +334,7 @@
                   <button type="button" class="btn-obsidian" id="btnRunManualSql" style="padding:5px 11px; font-size:11.5px;">Chạy lại SQL</button>
                 </div>
               </div>
-              <textarea class="sql-term sql-editor" id="sqlCodeBlock" rows="5" spellcheck="false" aria-label="Trình chỉnh sửa SQL kiểm định">-- Câu lệnh SQL đã kiểm định sẽ hiển thị tại đây.</textarea>
+              <textarea class="sql-term sql-editor" id="sqlCodeBlock" rows="5" spellcheck="false" aria-label="Trình chỉnh sửa SQL kiểm định" placeholder="-- Gõ câu lệnh SELECT tại đây và bấm Chạy lại SQL (0-token • Ctrl+Enter)..."></textarea>
             </div>
           </div>
 
@@ -308,38 +350,56 @@
                 <div class="hitl-btns" id="hitlButtons"></div>
               </div>
 
-              <!-- Analyst Insight Card -->
-              <div class="ev-card driver-card">
-                <div
-                  style="font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-3);">
-                  Phân tích &amp; Tóm tắt kết quả
+              <!-- Unified Analysis, Conclusion & Marketing Action Plan Card -->
+              <div class="ev-card driver-card" id="unifiedInsightCard">
+                <div class="strategy-head">
+                  <div>
+                    <div class="strategy-kicker">PHÂN TÍCH, KẾT LUẬN &amp; ĐỀ XUẤT HÀNH ĐỘNG</div>
+                    <div class="strategy-headline" id="strategyHeadline">DuckDB OLAP &amp; 3-Layer Guardrails đã sẵn sàng</div>
+                  </div>
+                  <div class="strategy-actions" id="strategyActions" style="display:none;">
+                    <button type="button" class="btn-outline" id="btnSendTelegram" style="padding:5px 9px; font-size:11px;" title="Đẩy báo cáo lên Telegram Bot">Telegram</button>
+                    <button type="button" class="btn-outline" id="btnSendSlack" style="padding:5px 9px; font-size:11px;" title="Đẩy báo cáo lên Slack / Teams Webhook">Slack</button>
+                    <button type="button" class="btn-outline" id="btnExportMemo" style="padding:5px 9px; font-size:11px;">Memo .md</button>
+                  </div>
                 </div>
+                <div class="playbook-badges" id="playbookBadges"></div>
                 <div id="narrativeBody" style="display:flex; flex-direction:column; gap:14px;">
                   <div class="driver-item di-pine">
                     <span class="di-num">01 / TRẠNG THÁI HỆ THỐNG</span>
-                    <div class="di-head">DuckDB OLAP &amp; 3-Layer Guardrails đã sẵn sàng</div>
-                    <div class="di-body">Mọi câu hỏi sẽ đi qua bộ lọc 0-Token, kiểm định cây cú pháp
-                      <code>sqlglot</code> AST và cổng đo chi phí <code>EXPLAIN</code> trước khi thực thi.</div>
+                    <div class="di-head">Sẵn sàng phân tích dữ liệu &amp; đề xuất chiến lược</div>
+                    <div class="di-body">Mọi câu hỏi đi qua 3 lớp Guardrails (0-Token, <code>sqlglot</code> AST,
+                      <code>EXPLAIN</code>), chạy Python Playbooks (Pareto / Z-Score / RFM) và tự động tổng hợp kết luận + đề xuất hành động ngay trong cùng báo cáo.</div>
                   </div>
+                </div>
+                <div class="strategy-section" id="strategySection">
+                  <div class="strategy-subhdr">PHÁT HIỆN ĐỊNH LƯỢNG &amp; PHƯƠNG ÁN MARKETING / VẬN HÀNH</div>
+                  <div class="strategy-findings" id="strategyFindings"></div>
+                  <div class="whatif-grid" id="whatIfGrid"></div>
+                  <div class="market-grounding-box" id="marketGroundingBox"></div>
+                  <div class="strategy-list" id="strategyList"></div>
                 </div>
               </div>
 
-              <!-- Guardrail Execution Trace Card -->
-              <div class="ev-card" style="display:flex; flex-direction:column; gap:10px;">
-                <div
-                  style="font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-3);">
-                  Nhật ký thực thi LangGraph (Audit Trace)
-                </div>
-                <div class="trace-list" id="traceList">
+              <!-- Collapsible Guardrail Execution Trace Card -->
+              <details class="ev-card trace-details" id="traceDetails">
+                <summary class="trace-summary">
+                  <div>
+                    <div class="trace-summary-title">Nhật ký thực thi LangGraph (Audit Trace)</div>
+                    <div class="trace-summary-meta" id="traceSummaryMeta">Chưa có lượt chạy • Bấm để xem chi tiết các bước kiểm định</div>
+                  </div>
+                  <span class="trace-chevron">▾</span>
+                </summary>
+                <div class="trace-list" id="traceList" style="margin-top:12px;">
                   <div class="trace-pill">Chưa có lượt chạy nào trong phiên này.</div>
                 </div>
-              </div>
+              </details>
             </div>
 
             <div class="nar-footer">
               <div class="followup-box">
                 <input type="text" id="followupInput"
-                  placeholder="Hỏi đào sâu tiếp (VD: Tách riêng theo từng tháng)..." />
+                  placeholder="Đặt câu hỏi mới hoặc hỏi đào sâu tiếp..." />
                 <button type="button" class="btn-obsidian" id="btnSendFollowup">Gửi</button>
               </div>
             </div>
@@ -358,7 +418,7 @@
     </div>
     <div class="sync-banner">
       <div class="sync-banner-top">
-        <span class="sync-label">MÃ ĐỒNG BỘ THIẾT BỊ (KHÔNG CẦN ĐĂNG NHẬP)</span>
+        <span class="sync-label">MÃ ĐỒNG BỘ THIẾT BỊ</span>
         <span class="mono sync-id" id="workspaceIdBadge">ql-demo</span>
       </div>
       <div class="sync-actions">
@@ -372,34 +432,105 @@
     </div>
     <div class="drawer-list" id="drawerList"></div>
     <div class="drawer-foot">
-      <button type="button" class="btn-clear-hist" id="btnClearHistory">Xóa lịch sử phiên này</button>
+      <button type="button" class="btn-clear-hist" id="btnClearHistory">Xóa tất cả lịch sử</button>
     </div>
   </aside>
 
-  <!-- ================= UPLOAD CSV / PARQUET MODAL ================= -->
+  <!-- ================= UNIVERSAL DATA SOURCE HUB MODAL (v2.0) ================= -->
   <div class="modal-backdrop" id="uploadModalBackdrop">
     <div class="upload-modal" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
       <div class="modal-head">
         <div>
-          <strong id="uploadModalTitle" style="font-size:15px;">Tải lên dữ liệu của bạn (.CSV / .Parquet)</strong>
+          <strong id="uploadModalTitle" style="font-size:15px;">Kết nối nguồn dữ liệu doanh nghiệp</strong>
           <div style="font-size:12px; color:var(--ink-3); margin-top:2px;">
-            Tự động nén Parquet ZSTD, nạp DuckDB Read-Only &amp; bảo vệ qua 3 lớp Guardrails
+            Tự động quét Schema BM25, khóa cột PII nhạy cảm &amp; chạy Read-Only qua DuckDB
           </div>
         </div>
         <button type="button" class="btn-back-paper" id="btnCloseUploadModal">Đóng ✕</button>
       </div>
 
-      <div class="dropzone" id="uploadDropzone" tabindex="0">
-        <input type="file" id="uploadFileInput" accept=".csv,.parquet" hidden />
-        <div class="dz-icon">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="17 8 12 3 7 8"/>
-            <line x1="12" y1="3" x2="12" y2="15"/>
-          </svg>
+      <div class="seg-nav hub-tabs" id="hubModalTabs" style="align-self:flex-start;">
+        <button type="button" class="seg-btn active" data-hub="file">File (.CSV/.XLSX)</button>
+        <button type="button" class="seg-btn" data-hub="gsheet">Google Sheets</button>
+        <button type="button" class="seg-btn" data-hub="db">Database</button>
+        <button type="button" class="seg-btn" data-hub="context">Bối cảnh KPI &amp; Quản lý</button>
+      </div>
+
+      <div id="hubFilePane">
+        <div class="dropzone" id="uploadDropzone" tabindex="0">
+          <input type="file" id="uploadFileInput" accept=".csv,.xlsx,.parquet" hidden />
+          <div class="dz-icon">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="dz-title" id="dzTitle">Kéo thả .CSV, Excel .XLSX (nhiều sheet) hoặc .Parquet</div>
+          <div class="dz-sub" id="dzSub">Hoặc bấm chọn file từ máy (tối đa 25 MB • Tự động khóa PII tại View)</div>
         </div>
-        <div class="dz-title" id="dzTitle">Kéo thả file .csv hoặc .parquet vào đây</div>
-        <div class="dz-sub" id="dzSub">Hoặc bấm vào khung này để chọn file từ máy (tối đa 25 MB)</div>
+      </div>
+
+      <form id="hubGsheetPane" class="db-connect-form" style="display:none;">
+        <div class="db-field">
+          <label for="gsNameInput">Tên bảng Google Sheets</label>
+          <input type="text" id="gsNameInput" placeholder="VD: Marketing_Budget_Q4" required />
+        </div>
+        <div class="db-field">
+          <label for="gsUrlInput">Link Google Sheets (bật 'Bất kỳ ai có liên kết đều xem được')</label>
+          <input type="url" id="gsUrlInput" placeholder="https://docs.google.com/spreadsheets/d/.../edit#gid=0" required />
+        </div>
+        <button type="submit" class="btn-run" id="btnConnectGsheet" style="justify-content:center; width:100%;">
+          Đồng bộ Google Sheet Read-Only
+        </button>
+      </form>
+
+      <form id="hubDbPane" class="db-connect-form" style="display:none;">
+        <div class="db-field">
+          <label for="dbNameInput">Tên nguồn dữ liệu</label>
+          <input type="text" id="dbNameInput" placeholder="VD: ERP_Sales_Prod" required />
+        </div>
+        <div class="db-field">
+          <label for="dbTypeSelect">Loại cơ sở dữ liệu (Read-Only)</label>
+          <select id="dbTypeSelect">
+            <option value="postgres">PostgreSQL (ATTACH READ_ONLY)</option>
+            <option value="mysql">MySQL (ATTACH READ_ONLY)</option>
+            <option value="sqlite">SQLite (.db / .sqlite nội bộ)</option>
+          </select>
+        </div>
+        <div class="db-field">
+          <label for="dbUriInput">Connection URI / Đường dẫn file</label>
+          <input type="text" id="dbUriInput" placeholder="VD: dbname=sales user=readonly host=127.0.0.1 port=5432" required />
+        </div>
+        <button type="submit" class="btn-run" id="btnConnectDb" style="justify-content:center; width:100%;">
+          Kết nối Read-Only &amp; Quét Schema
+        </button>
+      </form>
+
+      <div id="hubContextPane" class="hub-manage-section" style="display:none;">
+        <form id="contextDocForm" class="db-connect-form">
+          <div class="db-field">
+            <label for="ctxTitleInput">Bối cảnh doanh nghiệp / Mục tiêu KPI (giúp AI kết luận sát thực tế)</label>
+            <input type="text" id="ctxTitleInput" placeholder="VD: Mục tiêu KPI & Ngân sách Marketing Q4" required />
+          </div>
+          <div class="db-field">
+            <textarea id="ctxContentInput" rows="3" placeholder="VD: Doanh thu mục tiêu Q4 là 2.5 tỷ; ngân sách Ads tối đa 15% doanh thu; ưu tiên giữ chân khách VIP..." required></textarea>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="submit" class="btn-obsidian" id="btnSaveContext">
+              Lưu bối cảnh KPI
+            </button>
+            <input type="file" id="ctxFileInput" accept=".pdf,.docx,.txt,.md" hidden />
+            <button type="button" class="btn-outline" id="btnUploadContextFile" style="padding:7px 12px; font-size:12px;">
+              Tải tài liệu (.PDF / .DOCX / .TXT)
+            </button>
+          </div>
+        </form>
+        <div class="hub-list" id="contextDocsList"></div>
+        <div style="font-size:11px; font-weight:700; color:var(--ink-3); text-transform:uppercase; margin-top:4px;">
+          Nguồn dữ liệu đã nạp (Xóa / Quản lý PII)
+        </div>
+        <div class="hub-list" id="connectedSourcesList"></div>
       </div>
     </div>
   </div>

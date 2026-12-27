@@ -3,6 +3,7 @@
 import {
   fetchWorkspaceSessions,
   pushWorkspaceSession,
+  deleteRemoteWorkspaceSession,
   clearRemoteWorkspaceSessions,
 } from './api.js';
 
@@ -64,6 +65,7 @@ export const state = {
   workspaceId: resolveWorkspaceId(),
   dataset: 'olist',
   model: 'gemini',
+  marketSearchEnabled: false,
   mode: 'home', // 'home' | 'workbench'
   chartMode: 'bar', // 'bar' | 'line' | 'donut' | 'scatter' | 'table'
   isRunning: false,
@@ -105,6 +107,13 @@ export function saveSessionToHistory(query, response, dataset) {
 
   // Đồng bộ nền lên SQLite theo workspaceId để mở được trên điện thoại / máy khác
   pushWorkspaceSession(state.workspaceId, entry).catch(() => {});
+  return state.history;
+}
+
+export function deleteHistoryItem(sessionId) {
+  state.history = state.history.filter((h) => h.id !== sessionId);
+  saveLocalHistory(state.history);
+  deleteRemoteWorkspaceSession(state.workspaceId, sessionId).catch(() => {});
   return state.history;
 }
 

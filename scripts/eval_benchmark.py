@@ -24,7 +24,12 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.agents.graph import build_querylens_graph, get_engine
 from src.agents.llm_router import aggregate_telemetry, current_llm_provider, request_telemetry_box
-from src.agents.sql_agent import PROMPT_VERSION
+from src.agents.sql_agent import (
+    PROMPT_VERSION,
+    ablation_enable_fewshot,
+    ablation_enable_metrics,
+    ablation_exclude_queries,
+)
 from src.guardrails.ast_validator import validate_sql_ast
 from src.guardrails.explain_gate import check_explain_cost_gate
 from src.guardrails.topical_guard import check_topical_guard
@@ -40,19 +45,24 @@ def _percentile(values: list[float], pct: float) -> float:
     return round(ordered[idx], 1)
 
 
+def _norm_cell(v) -> str:
+    if isinstance(v, float):
+        return str(round(v, 1))
+    if v is None:
+        return ""
+    s = str(v).strip()
+    # Chuẩn hóa mốc đầu tháng/đầu năm từ DATE_TRUNC về dạng ngắn gọn nếu tương đương
+    if len(s) >= 10 and s[4:5] == "-" and s[7:8] == "-":
+        if s.startswith(s[:7] + "-01") and (len(s) == 10 or s[10:].strip() in ("00:00:00", "T00:00:00")):
+            return s[:7]
+    return s
+
+
 def _normalize_result_signature(rows: list[dict]) -> list[tuple]:
-    """Chuẩn hóa bảng kết quả (bỏ qua tên alias cột, làm tròn số thực) để chấm Execution Accuracy."""
+    """Chuẩn hóa bảng kết quả (bỏ qua tên alias cột, làm tròn số thực, chuẩn hóa DATE_TRUNC) để chấm EX%."""
     sig = []
     for row in rows:
-        vals = []
-        for v in row.values():
-            if isinstance(v, float):
-                vals.append(round(v, 1))
-            elif v is None:
-                vals.append("")
-            else:
-                vals.append(str(v).strip())
-        sig.append(tuple(vals))
+        sig.append(tuple(_norm_cell(v) for v in row.values()))
     return sorted(sig)
 
 
@@ -133,9 +143,17 @@ def eval_gold_sql_sanity() -> dict:
     }
 
 
-def eval_live_execution_accuracy(provider_override: str | None = None) -> dict:
+def eval_live_execution_accuracy(
+    provider_override: str | None = None,
+    enable_metrics: bool = True,
+    enable_fewshot: bool = True,
+    max_retries: int = 2,
+    limit: int | None = None,
+    pace_sec: float = 0.0,
+) -> dict:
     path = EVAL_DIR / "golden_queries.json"
-    cases = json.loads(path.read_text(encoding="utf-8"))
+    all_cases = json.loads(path.read_text(encoding="utf-8"))
+    cases = all_cases[:limit] if limit else all_cases
     engine = get_engine()
     graph = build_querylens_graph()
 
@@ -147,8 +165,14 @@ def eval_live_execution_accuracy(provider_override: str | None = None) -> dict:
     details = []
 
     p_token = current_llm_provider.set(provider_override)
+    m_token = ablation_enable_metrics.set(enable_metrics)
+    f_token = ablation_enable_fewshot.set(enable_fewshot)
+    # Chống data leakage tuyệt đối: loại toàn bộ câu hỏi trong golden_queries.json khỏi Few-shot Retriever
+    ex_token = ablation_exclude_queries.set({c["query"] for c in all_cases})
     try:
-        for c in cases:
+        for idx, c in enumerate(cases):
+            if idx > 0 and pace_sec > 0:
+                time.sleep(pace_sec)
             df_gold, _ = engine.execute_safe(c["gold_sql"])
             gold_sig = _normalize_result_signature(df_gold.to_dict(orient="records"))
 
@@ -160,6 +184,7 @@ def eval_live_execution_accuracy(provider_override: str | None = None) -> dict:
                     {
                         "user_query": c["query"],
                         "selected_metric": c.get("selected_metric"),
+                        "max_retries": max_retries,
                         "trace_steps": [],
                         "retry_count": 0,
                     }
@@ -201,6 +226,9 @@ def eval_live_execution_accuracy(provider_override: str | None = None) -> dict:
             )
     finally:
         current_llm_provider.reset(p_token)
+        ablation_enable_metrics.reset(m_token)
+        ablation_enable_fewshot.reset(f_token)
+        ablation_exclude_queries.reset(ex_token)
 
     n = len(cases) or 1
     ex_pct = round(exact_matches * 100.0 / n, 2)
@@ -222,14 +250,57 @@ def eval_live_execution_accuracy(provider_override: str | None = None) -> dict:
     }
 
 
-def eval_shadow_compare(providers: list[str]) -> dict:
+def eval_ablation_study(
+    provider_override: str | None = None,
+    limit: int | None = None,
+    pace_sec: float = 0.0,
+) -> dict:
+    """
+    Đo Ablation Study 4 nấc trên golden_queries.json (chống data leakage hoàn toàn):
+    1. Baseline (Zero-shot, no Metric Registry, no Few-shot, no Self-Healing)
+    2. + Metric Registry (Business Glossary)
+    3. + Few-shot SQL RAG (Top-3 BM25)
+    4. + Self-Healing Loop (<= 2 retries)
+    """
+    stages = [
+        ("1_baseline_zeroshot", "Baseline (Zero-shot)", False, False, 0),
+        ("2_plus_metric_registry", "+ Metric Registry", True, False, 0),
+        ("3_plus_fewshot_rag", "+ Few-shot SQL RAG (Top-3)", True, True, 0),
+        ("4_plus_self_healing", "+ Self-Healing (<=2 retries)", True, True, 2),
+    ]
+    results = {}
+    print("\n=== 3. ABLATION STUDY (ZERO-SHOT -> METRIC REGISTRY -> FEW-SHOT RAG -> SELF-HEALING) ===", flush=True)
+    print(f"{'Stage':<30} | {'Exact':>7} | {'EX%':>7} | {'p50 (ms)':>9} | {'$/1k':>9}", flush=True)
+    print("-" * 74, flush=True)
+    partial_path = EVAL_DIR / "ablation_report.json"
+    for key, label, use_m, use_f, retries in stages:
+        res = eval_live_execution_accuracy(
+            provider_override=provider_override,
+            enable_metrics=use_m,
+            enable_fewshot=use_f,
+            max_retries=retries,
+            limit=limit,
+            pace_sec=pace_sec,
+        )
+        results[key] = res
+        print(
+            f"{label:<30} | {res['exact_matches']:>3}/{res['total']:<3} | "
+            f"{res['execution_accuracy_pct']:>6.1f}% | {res['p50_total_ms']:>9.1f} | "
+            f"${res['est_cost_per_1000_queries_usd']:>8.4f}",
+            flush=True,
+        )
+        partial_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    return results
+
+
+def eval_shadow_compare(providers: list[str], limit: int | None = None, pace_sec: float = 0.0) -> dict:
     """Chạy A/B Shadow Compare nhiều provider trên cùng golden_queries.json để đo Cost vs. Quality."""
     comparison = {}
     print("\n=== 3. A/B SHADOW EVALUATION (COST vs. QUALITY vs. LATENCY) ===")
     print(f"{'Provider':<14} | {'EX%':>7} | {'p50 (ms)':>9} | {'p95 (ms)':>9} | {'$/1k queries':>12}")
     print("-" * 64)
     for p in providers:
-        res = eval_live_execution_accuracy(provider_override=p)
+        res = eval_live_execution_accuracy(provider_override=p, limit=limit, pace_sec=pace_sec)
         comparison[p] = res
         print(
             f"{p:<14} | {res['execution_accuracy_pct']:>6.1f}% | "
@@ -241,11 +312,23 @@ def eval_shadow_compare(providers: list[str]) -> dict:
 
 def main():
     parser = argparse.ArgumentParser(description="Run QueryLens Evaluation Benchmark & CI Gate")
-    parser.add_argument("--mode", choices=["guardrails", "full", "shadow_compare"], default="guardrails")
+    parser.add_argument(
+        "--mode",
+        choices=["guardrails", "full", "shadow_compare", "ablation"],
+        default="guardrails",
+    )
     parser.add_argument(
         "--providers",
         default="gemini,vllm",
-        help="Danh sách provider cách nhau dấu phẩy cho --mode shadow_compare (VD: gemini,openrouter,vllm)",
+        help="Danh sách provider cách nhau dấu phẩy cho --mode shadow_compare (VD: gemini,huggingface,openrouter,vllm)",
+    )
+    parser.add_argument("--provider", default=None, help="Provider cho --mode full hoặc --mode ablation")
+    parser.add_argument("--limit", type=int, default=None, help="Giới hạn số câu hỏi khi chạy nhanh")
+    parser.add_argument(
+        "--pace_sec",
+        type=float,
+        default=0.0,
+        help="Khoảng nghỉ (giây) giữa các câu hỏi live để tránh 429 RPM Free Tier (VD: 4.0 cho Gemini Free)",
     )
     parser.add_argument(
         "--strict",
@@ -274,7 +357,9 @@ def main():
 
     if args.mode == "full":
         print("\n=== 3. LIVE TEXT-TO-SQL EXECUTION ACCURACY (EX%) ===")
-        live = eval_live_execution_accuracy()
+        live = eval_live_execution_accuracy(
+            provider_override=args.provider, limit=args.limit, pace_sec=args.pace_sec
+        )
         report["live_ex"] = live
         print(
             f"   EX%: {live['exact_matches']}/{live['total']} ({live['execution_accuracy_pct']}%) | "
@@ -284,7 +369,11 @@ def main():
         )
     elif args.mode == "shadow_compare":
         providers = [p.strip() for p in args.providers.split(",") if p.strip()]
-        report["shadow_compare"] = eval_shadow_compare(providers)
+        report["shadow_compare"] = eval_shadow_compare(providers, limit=args.limit, pace_sec=args.pace_sec)
+    elif args.mode == "ablation":
+        report["ablation"] = eval_ablation_study(
+            provider_override=args.provider, limit=args.limit, pace_sec=args.pace_sec
+        )
 
     out_path = EVAL_DIR / "benchmark_report.json"
     out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

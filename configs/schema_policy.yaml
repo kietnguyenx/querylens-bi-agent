@@ -44,5 +44,7 @@ cost_gate:
   date_columns:
     - order_purchase_timestamp
     - order_date
-  # Ngưỡng số dòng ước lượng tối đa từ EXPLAIN trước khi chặn thực thi
+  # Ngưỡng cảnh báo mềm (tạm dừng HITL xin xác nhận trước khi quét nặng)
+  soft_approval_rows: 500000
+  # Ngưỡng số dòng ước lượng tối đa từ EXPLAIN trước khi chặn tuyệt đối
   max_estimated_rows: 2000000

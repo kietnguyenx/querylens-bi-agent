@@ -14,6 +14,7 @@ class ExplainGateResult:
     estimated_rows: int
     reason: str
     needs_rewrite: bool = False
+    needs_approval: bool = False
 
 
 def _extract_max_cardinality(plan_node: dict | list) -> int:
@@ -23,15 +24,15 @@ def _extract_max_cardinality(plan_node: dict | list) -> int:
         for item in plan_node:
             max_rows = max(max_rows, _extract_max_cardinality(item))
     elif isinstance(plan_node, dict):
-        for key in ("estimated_cardinality", "cardinality"):
-            if key in plan_node:
+        for key, val in plan_node.items():
+            k_low = str(key).lower().replace("_", " ").strip()
+            if k_low in ("estimated cardinality", "cardinality"):
                 try:
-                    max_rows = max(max_rows, int(plan_node[key]))
+                    max_rows = max(max_rows, int(str(val).replace(",", "").strip()))
                 except (TypeError, ValueError):
                     pass
-        for v in plan_node.values():
-            if isinstance(v, (dict, list)):
-                max_rows = max(max_rows, _extract_max_cardinality(v))
+            elif isinstance(val, (dict, list)):
+                max_rows = max(max_rows, _extract_max_cardinality(val))
     return max_rows
 
 
@@ -39,6 +40,7 @@ def check_explain_cost_gate(
     conn: duckdb.DuckDBPyConnection,
     safe_sql: str,
     referenced_tables: list[str],
+    cost_approved: bool = False,
 ) -> ExplainGateResult:
     """Lớp 3: Chặn Full-Table Scan trên bảng Detail lớn & kiểm tra ngưỡng dòng quét qua EXPLAIN."""
     policy = load_schema_policy()
@@ -46,6 +48,7 @@ def check_explain_cost_gate(
 
     protected_tables = {t.lower() for t in cg.get("require_date_filter_on_tables", [])}
     date_cols = [c.lower() for c in cg.get("date_columns", [])]
+    soft_approval_rows = int(cg.get("soft_approval_rows", 500_000))
     max_allowed_rows = int(cg.get("max_estimated_rows", 2_000_000))
 
     # 1. Kiểm tra luật bắt buộc lọc thời gian nếu chạm vào bảng Detail lớn
@@ -77,8 +80,19 @@ def check_explain_cost_gate(
                 reason=f"⚡ EXPLAIN Cost-Gate chặn: Ước lượng quét {est_rows:,} dòng (vượt ngưỡng {max_allowed_rows:,}).",
                 needs_rewrite=True,
             )
-        return ExplainGateResult(True, est_rows, "OK", False)
+        if est_rows > soft_approval_rows and not cost_approved:
+            return ExplainGateResult(
+                passed=False,
+                estimated_rows=est_rows,
+                reason=(
+                    f"⚡ HITL Cost-Gate: Truy vấn ước lượng quét ~{est_rows:,} dòng "
+                    f"(vượt ngưỡng cảnh báo mềm {soft_approval_rows:,}). Vui lòng xác nhận để tiếp tục thực thi."
+                ),
+                needs_rewrite=False,
+                needs_approval=True,
+            )
+        return ExplainGateResult(True, est_rows, "OK", False, False)
     except Exception as e:
-        return ExplainGateResult(False, 0, f"Lỗi khi chạy EXPLAIN: {e}", False)
+        return ExplainGateResult(False, 0, f"Lỗi khi chạy EXPLAIN: {e}", False, False)
     finally:
         cur.close()
