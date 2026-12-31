@@ -58,6 +58,7 @@ from src.context.kb_store import (
     ingest_context_file,
     list_context_docs,
 )
+from src.db.connection import get_storage_backend_name
 from src.guardrails.ast_validator import validate_sql_ast
 from src.guardrails.explain_gate import check_explain_cost_gate
 from src.integrations.notifier import get_integration_status, send_report_notification
@@ -188,6 +189,8 @@ def health_check():
         "version": app.version,
         "prompt_version": PROMPT_VERSION,
         "engine": "DuckDB OLAP (Read-Only Guarded, Thread-Safe)",
+        "storage_backend": get_storage_backend_name(),
+        "public_demo_mode": settings.public_demo_mode,
         "llm_provider": settings.llm_provider,
         "tables_loaded": len(tables),
         "tables": tables,
@@ -230,6 +233,15 @@ def get_connectors_endpoint():
 
 @app.post("/api/connectors/database")
 def connect_database_endpoint(req: DatabaseConnectRequest):
+    if get_settings().public_demo_mode:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Kết nối trực tiếp Database nội bộ bị tắt ở chế độ Public Demo (chống SSRF / truy cập path máy chủ). "
+                "Bạn vẫn có thể kéo thả .CSV/.XLSX/.Parquet hoặc nối Google Sheets ngay trên bản Demo, "
+                "hoặc tắt PUBLIC_DEMO_MODE=false khi chạy nội bộ."
+            ),
+        )
     try:
         meta = attach_external_database(req.name, req.db_type, req.connection_uri)
         query_cache.clear()

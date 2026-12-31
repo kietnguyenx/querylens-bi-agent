@@ -488,3 +488,48 @@ def test_market_search_grounding_extracts_citations_and_attaches_to_strategy_bri
         assert out["last_error"] == ""
         assert out["strategy_brief"]["market_context"]["sources"][0]["title"] == "Vietnam E-Commerce Report 2026"
         assert any("Market Grounding" in s for s in out["trace_steps"])
+
+
+# ==================== 8. POSTGRESQL STATE LAYER & PUBLIC_DEMO_MODE ====================
+def test_postgres_url_normalization_and_backend_detection(monkeypatch):
+    from src.db.connection import get_database_url, get_storage_backend_name, is_postgres_configured
+
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@ep-demo-pooler.neon.tech/neondb?sslmode=require")
+    assert get_database_url().startswith("postgresql://user:pass@")
+    assert is_postgres_configured() is True
+    assert get_storage_backend_name() == "postgresql"
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with patch("src.db.connection.get_settings") as mock_s:
+        mock_s.return_value.database_url = ""
+        assert is_postgres_configured() is False
+        assert get_storage_backend_name() == "sqlite"
+
+
+def test_business_context_kb_stores_in_sql_not_flat_json():
+    from src.context.kb_store import KB_PATH, add_context_doc, delete_context_doc, list_context_docs
+
+    KB_PATH.unlink(missing_ok=True)
+    doc = add_context_doc("SQL Persistence Test", "Mục tiêu tăng trưởng 25% YoY")
+    try:
+        assert not KB_PATH.exists()  # Không còn sinh file context_kb.json rời rạc
+        assert any(d["id"] == doc["id"] for d in list_context_docs())
+    finally:
+        delete_context_doc(doc["id"])
+
+
+def test_public_demo_mode_blocks_external_db_attach_and_exposes_health_flags():
+    client = TestClient(app)
+    health = client.get("/api/health").json()
+    assert health["status"] == "ok"
+    assert health["storage_backend"] in ("sqlite", "postgresql")
+    assert "public_demo_mode" in health
+
+    with patch("src.api.main.get_settings") as mock_s:
+        mock_s.return_value.public_demo_mode = True
+        resp = client.post(
+            "/api/connectors/database",
+            json={"name": "Probe", "db_type": "sqlite", "connection_uri": "data/sessions.db"},
+        )
+        assert resp.status_code == 403
+        assert "Public Demo" in resp.json()["detail"]

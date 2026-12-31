@@ -1,6 +1,6 @@
 # QueryLens v2.1
 
-**Universal Enterprise Data, Guardrailed Text-to-SQL & Marketing Strategy Copilot** built on **DuckDB + Parquet**, **BM25 Schema & Few-Shot SQL RAG**, **Auto-PII 3-Layer SQL Guardrails**, **LangGraph (`SqliteSaver` Checkpointer, HITL Cost-Gate, Self-Healing & Grounded Strategy Agent)**, **FastMCP Server**, **Langfuse Observability**, **Normalized TTL Cache + `slowapi` Rate Limiting**, and a **Multi-Provider Hybrid Model Gateway** (Gemini → Hugging Face Inference Router → OpenRouter + Fine-Tuned On-Premise `Qwen2.5-Coder-7B` / `Qwen3-8B` RLVR).
+**Universal Enterprise Data, Guardrailed Text-to-SQL & Marketing Strategy Copilot** built on **DuckDB + Parquet**, **BM25 Schema & Few-Shot SQL RAG**, **Auto-PII 3-Layer SQL Guardrails**, **LangGraph (`PostgresSaver` / `SqliteSaver` Checkpointer, HITL Cost-Gate, Self-Healing & Grounded Strategy Agent)**, **Neon/Supabase PostgreSQL Persistence**, **FastMCP Server**, **Langfuse Observability**, **Normalized TTL Cache + `slowapi` Rate Limiting**, and a **Multi-Provider Hybrid Model Gateway** (Gemini → Hugging Face Inference Router → OpenRouter + Fine-Tuned On-Premise `Qwen2.5-Coder-7B` / `Qwen3-8B` RLVR).
 
 [![CI](https://github.com/kietnguyenx/querylens-bi-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/kietnguyenx/querylens-bi-agent/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -65,7 +65,7 @@ All numbers below were measured locally via `pytest`, `scripts/eval_benchmark.py
 
 | Evaluation Suite | Metric | Measured Result |
 | :--- | :--- | :--- |
-| **Unit, Enterprise v2, MCP, SSE & Regression Tests** (`pytest -v`) | Pass Rate | **65 / 65 (100%)** |
+| **Unit, Enterprise v2, MCP, SSE & Regression Tests** (`pytest -v`) | Pass Rate | **68 / 68 (100%)** |
 | **Static Lint Analysis** (`ruff check src tests scripts finetune`) | Lint Errors | **0 Errors** |
 | **Adversarial Guardrails CI Gate** (`data/eval/adversarial_sql.json`) | Attack Block Rate | **10 / 10 (100.0%)** |
 | **Expanded 40-Query Gold Sanity** (`data/eval/golden_queries.json`) | Median DuckDB Latency | **3.62 ms** (`40 / 40` valid) |
@@ -128,8 +128,10 @@ QueryLens/
 │   │   └── tracing.py              # Langfuse CallbackHandler & generation span logger (graceful no-op)
 │   ├── connectors/
 │   │   └── manager.py              # Multi-sheet .xlsx, Google Sheets & Read-Only Postgres/MySQL/SQLite ATTACH
+│   ├── db/
+│   │   └── connection.py           # Unified PostgreSQL (Neon/Supabase pooler-safe) + SQLite fallback layer
 │   ├── context/
-│   │   └── kb_store.py             # Lightweight BM25 RAG + .PDF/.DOCX/.TXT/.MD ingestion for company KPIs
+│   │   └── kb_store.py             # SQL-backed BM25 RAG + .PDF/.DOCX/.TXT/.MD ingestion for company KPIs
 │   ├── integrations/
 │   │   ├── market_search.py        # 3-Tier Market Context Grounding (Google Search -> Tavily -> Macro Fallback)
 │   │   └── notifier.py             # Telegram Bot & Slack / Teams Webhook executive report delivery
@@ -166,10 +168,11 @@ QueryLens/
 │       ├── exporter.py             # Multi-sheet .xlsx audit workbook generator
 │       ├── css/                    # Modular design tokens, components & workbench styles
 │       └── js/                     # Modular ES6 client (api, store, dropdowns, Plotly charts, strategy cards)
-├── tests/                          # 65 Unit, Enterprise v2, Regression, Checkpointer, Cache, MCP & SSE tests
+├── tests/                          # 68 Unit, Enterprise v2, Postgres/Demo-Guard, Regression, Cache, MCP & SSE tests
 ├── .github/workflows/ci.yml        # GitHub Actions automated test pipeline
 ├── Dockerfile
 ├── docker-compose.yml
+├── render.yaml                     # Render Free Infrastructure-as-Code Blueprint
 ├── requirements.txt
 └── run.py
 ```

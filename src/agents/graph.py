@@ -10,6 +10,7 @@ from src.agents.state import AgentState
 from src.agents.strategy_agent import generate_strategy_brief
 from src.analytics.playbooks import run_auto_playbooks
 from src.config import DATA_DIR
+from src.db.connection import get_database_url, is_postgres_configured
 from src.guardrails.ast_validator import validate_sql_ast
 from src.guardrails.explain_gate import check_explain_cost_gate
 from src.guardrails.topical_guard import check_topical_guard
@@ -20,6 +21,7 @@ from src.olap.metric_registry import resolve_metrics
 
 _engine: DuckDBEngine | None = None
 _checkpoint_conn: sqlite3.Connection | None = None
+_pg_checkpoint_pool = None
 CHECKPOINT_DB_PATH = DATA_DIR / "langgraph_checkpoints.db"
 _DRIVER_QUERY_RE = re.compile(
     r"(?i)\b(tại\s*sao|nguyên\s*nhân|biến\s*động|kéo\s*giảm|kéo\s*tăng|driver|why)\b"
@@ -284,7 +286,7 @@ def node_strategy_advisor(state: AgentState) -> dict:
 
 
 def _create_sqlite_checkpointer(db_path: Path | str | None = None):
-    """Khởi tạo Native LangGraph SqliteSaver bền vững theo thread_id."""
+    """Khởi tạo Native LangGraph SqliteSaver bền vững theo thread_id (Offline / Local)."""
     from langgraph.checkpoint.sqlite import SqliteSaver
 
     target = Path(db_path) if db_path else CHECKPOINT_DB_PATH
@@ -293,6 +295,28 @@ def _create_sqlite_checkpointer(db_path: Path | str | None = None):
     saver = SqliteSaver(conn)
     saver.setup()
     return saver, conn
+
+
+def _create_postgres_checkpointer():
+    """
+    Khởi tạo Native LangGraph PostgresSaver trên Neon / Supabase.
+    Đặt `prepare_threshold=None` và `row_factory=dict_row` để tương thích 100%
+    với Neon Connection Pooler (`-pooler` PgBouncer) và Supabase Pooler.
+    """
+    from langgraph.checkpoint.postgres import PostgresSaver
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    pool = ConnectionPool(
+        conninfo=get_database_url(),
+        min_size=1,
+        max_size=4,
+        kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
+        open=True,
+    )
+    saver = PostgresSaver(pool)
+    saver.setup()
+    return saver, pool
 
 
 def build_querylens_graph(use_checkpointer: bool = False, db_path: Path | str | None = None):
@@ -333,7 +357,15 @@ def build_querylens_graph(use_checkpointer: bool = False, db_path: Path | str | 
     g.add_edge("sql_healer", "ast_and_explain")
 
     if use_checkpointer:
-        global _checkpoint_conn
+        global _checkpoint_conn, _pg_checkpoint_pool
+        if db_path is None and is_postgres_configured():
+            try:
+                saver, pool = _create_postgres_checkpointer()
+                _pg_checkpoint_pool = pool
+                return g.compile(checkpointer=saver)
+            except Exception:
+                # Fallback an toàn về SqliteSaver nếu Neon tạm ngắt kết nối lúc cold-start
+                pass
         saver, conn = _create_sqlite_checkpointer(db_path)
         if db_path is None:
             _checkpoint_conn = conn

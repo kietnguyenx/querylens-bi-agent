@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     query_timeout_sec: int = 3
     default_sql_limit: int = 100
 
+    # Persistent App State Database (Neon / Supabase PostgreSQL; trống = tự fallback SQLite offline)
+    database_url: str = ""
+    # Khóa an toàn cho bản Public Live Demo (tắt kết nối DB nội bộ/SQLite path để chống SSRF)
+    public_demo_mode: bool = False
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",
