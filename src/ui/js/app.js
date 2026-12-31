@@ -648,7 +648,7 @@ async function executeQuery(queryText, selectedMetric = null, isFollowup = false
     saveSessionToHistory(q, res, state.dataset);
     renderHistoryDrawer();
   } catch (err) {
-    showToast(err.message || 'Lỗi kết nối tới server FastAPI.');
+    showToast(err.message || 'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.');
   } finally {
     setLoadingState(false);
   }
@@ -901,7 +901,7 @@ function bindEvents() {
       });
       showToast(out.message || `Đã gửi báo cáo lên ${channel}!`);
     } catch (err) {
-      showToast(err.message || `Chưa cấu hình kênh ${channel} trong .env.`);
+      showToast(err.message || 'Kênh thông báo này chưa được kích hoạt trên hệ thống.');
     }
   }
 

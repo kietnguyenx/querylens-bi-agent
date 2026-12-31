@@ -92,10 +92,7 @@ def send_report_notification(
 
     if ch == "telegram":
         if not settings.telegram_bot_token or not settings.telegram_chat_id:
-            raise ValueError(
-                "Chưa cấu hình TELEGRAM_BOT_TOKEN và TELEGRAM_CHAT_ID trong file .env. "
-                "Hãy tạo Bot qua @BotFather rồi điền vào .env và khởi động lại server."
-            )
+            raise ValueError("Kênh Telegram chưa được kích hoạt bởi quản trị viên hệ thống.")
         url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage"
         resp = httpx.post(
             url,
@@ -111,10 +108,7 @@ def send_report_notification(
         return {"ok": True, "channel": "telegram", "message": "Đã gửi báo cáo lên Telegram thành công!"}
 
     if not settings.slack_webhook_url:
-        raise ValueError(
-            "Chưa cấu hình SLACK_WEBHOOK_URL trong file .env. "
-            "Hãy tạo Incoming Webhook (Slack hoặc Microsoft Teams) rồi dán vào .env."
-        )
+        raise ValueError("Kênh Slack / Webhook chưa được kích hoạt bởi quản trị viên hệ thống.")
     resp = httpx.post(settings.slack_webhook_url, json={"text": text}, timeout=10.0)
     if resp.status_code not in (200, 201, 204):
         raise RuntimeError(f"Webhook lỗi ({resp.status_code}): {resp.text[:200]}")

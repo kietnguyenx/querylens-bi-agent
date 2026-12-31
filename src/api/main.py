@@ -1,11 +1,13 @@
 # src/api/main.py
 import contextvars
+import hmac
 import json
+import logging
 import math
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -58,7 +60,6 @@ from src.context.kb_store import (
     ingest_context_file,
     list_context_docs,
 )
-from src.db.connection import get_storage_backend_name
 from src.guardrails.ast_validator import validate_sql_ast
 from src.guardrails.explain_gate import check_explain_cost_gate
 from src.integrations.notifier import get_integration_status, send_report_notification
@@ -66,12 +67,58 @@ from src.observability.tracing import build_langfuse_callback
 from src.olap.schema_linker import link_relevant_tables
 from src.ui.exporter import export_audit_excel
 
+logger = logging.getLogger("querylens.api")
+
+_OPENAPI_PATHS = frozenset({"/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"})
+_INTERNAL_META_KEYS = frozenset(
+    {
+        "parquet_path",
+        "table_parquet_map",
+        "db_alias",
+        "schema_summary",
+        "connection_uri",
+        "source_url",
+    }
+)
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+_INITIAL_PUBLIC_MODE = get_settings().public_demo_mode
+
 app = FastAPI(
-    title="QueryLens v2.1 — Universal Enterprise Data & Strategy Copilot",
-    version="2.1.0",
+    title="QueryLens",
+    docs_url=None if _INITIAL_PUBLIC_MODE else "/docs",
+    redoc_url=None if _INITIAL_PUBLIC_MODE else "/redoc",
+    openapi_url=None if _INITIAL_PUBLIC_MODE else "/openapi.json",
 )
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
+
+
+@app.middleware("http")
+async def _enterprise_security_middleware(request: Request, call_next):
+    if get_settings().public_demo_mode and request.url.path in _OPENAPI_PATHS:
+        resp = JSONResponse(status_code=404, content={"detail": "Not Found"})
+    else:
+        resp = await call_next(request)
+
+    for hdr, val in _SECURITY_HEADERS.items():
+        resp.headers.setdefault(hdr, val)
+    if request.url.path.startswith("/api/") and "cache-control" not in resp.headers:
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
+
 
 UI_DIR = BASE_DIR / "src" / "ui"
 if UI_DIR.exists():
@@ -85,6 +132,55 @@ def get_graph():
     if _graph is None:
         _graph = build_querylens_graph(use_checkpointer=True)
     return _graph
+
+
+def _has_valid_admin_key(request: Request) -> bool:
+    expected = (get_settings().admin_api_key or "").strip()
+    if not expected:
+        return False
+    provided = (request.headers.get("X-Admin-Key") or "").strip()
+    return bool(provided) and hmac.compare_digest(provided, expected)
+
+
+def _require_internal_access(request: Request) -> None:
+    """Khóa các endpoint vận hành/chẩn đoán nội bộ ở chế độ Public hoặc khi đã cài ADMIN_API_KEY."""
+    settings = get_settings()
+    if settings.public_demo_mode:
+        if not _has_valid_admin_key(request):
+            raise HTTPException(status_code=404, detail="Not Found")
+        return
+    if (settings.admin_api_key or "").strip() and not _has_valid_admin_key(request):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+
+def _sanitize_dataset_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    """Loại bỏ đường dẫn ổ đĩa, alias nội bộ và prompt schema khỏi API response công khai."""
+    return {k: v for k, v in meta.items() if k not in _INTERNAL_META_KEYS}
+
+
+def _friendly_execution_error(exc: Exception) -> str:
+    """Chuyển ngoại lệ hệ thống thành thông báo an toàn cho người dùng, không rò rỉ nội bộ."""
+    raw = str(exc).lower()
+    if any(k in raw for k in ("hf_token", "openrouter_api_key", "gemini_api_key", "connection refused", "vllm")):
+        return (
+            "Mô hình AI đã chọn hiện chưa được kích hoạt trên hệ thống. "
+            "Vui lòng chuyển về mô hình mặc định và thử lại."
+        )
+    if any(k in raw for k in ("429", "resource_exhausted", "rate limit", "quota")):
+        return "Hệ thống AI đang tạm thời quá tải lưu lượng. Vui lòng đợi vài giây rồi thử lại."
+    return "Không thể hoàn tất yêu cầu vào lúc này. Vui lòng kiểm tra lại câu hỏi hoặc thử lại sau."
+
+
+def _sanitize_last_error(msg: str) -> str:
+    if not msg:
+        return ""
+    if not get_settings().public_demo_mode:
+        return msg
+    lowered = msg.lower()
+    sensitive_markers = (".env", "postgresql://", "traceback", "/opt/", "c:\\", "d:\\", "_api_key", "hf_token")
+    if any(m in lowered for m in sensitive_markers):
+        return "Không thể hoàn tất thực thi truy vấn. Vui lòng kiểm tra lại yêu cầu hoặc thử lại sau."
+    return msg
 
 
 def _sanitize_records(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -108,14 +204,21 @@ def _format_graph_payload(
     telem_box: list,
     cache_hit: bool = False,
 ) -> dict[str, Any]:
+    is_public = get_settings().public_demo_mode
     telem = aggregate_telemetry(telem_box)
     trace_steps = list(result.get("trace_steps", []))
     if not result.get("is_blocked") and not result.get("needs_clarification"):
         if cache_hit:
-            trace_steps.append(f"⚡ Query Cache: Trả kết quả tức thì (0-token • $0.00 • {PROMPT_VERSION})")
+            trace_steps.append(
+                "⚡ Query Cache: Trả kết quả tức thì (< 5ms)"
+                if is_public
+                else "⚡ Query Cache: Trả kết quả tức thì (0-token • $0.00)"
+            )
         elif telem is not None:
             trace_steps.append(
-                f"🤖 LLM Router: {telem.provider_label} • {telem.input_tokens}+{telem.output_tokens} tok • ${telem.cost_usd:.5f} • {PROMPT_VERSION}"
+                f"🤖 AI Engine: Hoàn tất tổng hợp & kiểm định ({telem.latency_ms:.0f} ms)"
+                if is_public
+                else f"🤖 LLM Router: {telem.provider_label} • {telem.input_tokens}+{telem.output_tokens} tok • ${telem.cost_usd:.5f}"
             )
 
     return {
@@ -132,19 +235,21 @@ def _format_graph_payload(
         "estimated_rows": result.get("estimated_rows", 0),
         "latency_ms": result.get("latency_ms", 0.0),
         "retry_count": result.get("retry_count", 0),
-        "last_error": result.get("last_error", ""),
+        "last_error": _sanitize_last_error(result.get("last_error", "")),
         "insight_summary": result.get("insight_summary", ""),
         "python_playbooks": result.get("python_playbooks") or {},
         "strategy_brief": result.get("strategy_brief") or None,
         "chart_config": result.get("chart_config", {}),
         "query_result": _sanitize_records(result.get("query_result", [])),
         "trace_steps": trace_steps,
-        "telemetry": telem.to_dict() if telem else None,
+        "telemetry": None if is_public else (telem.to_dict() if telem else None),
         "cache_hit": cache_hit,
     }
 
 
 def _error_payload(exc: Exception) -> dict[str, Any]:
+    logger.exception("Query execution failed")
+    safe_msg = _friendly_execution_error(exc)
     return {
         "is_blocked": False,
         "block_reason": "",
@@ -157,11 +262,11 @@ def _error_payload(exc: Exception) -> dict[str, Any]:
         "estimated_rows": 0,
         "latency_ms": 0.0,
         "retry_count": 0,
-        "last_error": str(exc),
+        "last_error": safe_msg,
         "insight_summary": "",
         "chart_config": {},
         "query_result": [],
-        "trace_steps": [f"⚠️ Lỗi thực thi LLM/Agent: {exc}"],
+        "trace_steps": [f"⚠️ {safe_msg}"],
         "telemetry": None,
         "cache_hit": False,
     }
@@ -171,35 +276,28 @@ def _error_payload(exc: Exception) -> dict[str, Any]:
 def serve_index():
     index_path = UI_DIR / "index.html"
     if not index_path.exists():
-        raise HTTPException(status_code=404, detail="Không tìm thấy src/ui/index.html")
+        raise HTTPException(status_code=404, detail="Resource not found")
     return FileResponse(str(index_path))
 
 
 @app.get("/api/health")
 def health_check():
-    settings = get_settings()
+    """Minimal enterprise readiness probe — không để lộ kiến trúc, database hay tên bảng nội bộ."""
     engine = get_engine()
     cur = engine.cursor()
     try:
-        tables = [r[0] for r in cur.execute("SHOW TABLES").fetchall()]
+        cur.execute("SELECT 1").fetchone()
+    except Exception:
+        logger.exception("Health check probe failed")
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
     finally:
         cur.close()
-    return {
-        "status": "ok",
-        "version": app.version,
-        "prompt_version": PROMPT_VERSION,
-        "engine": "DuckDB OLAP (Read-Only Guarded, Thread-Safe)",
-        "storage_backend": get_storage_backend_name(),
-        "public_demo_mode": settings.public_demo_mode,
-        "llm_provider": settings.llm_provider,
-        "tables_loaded": len(tables),
-        "tables": tables,
-    }
+    return {"status": "ok"}
 
 
-@app.get("/api/cache/stats")
+@app.get("/api/cache/stats", dependencies=[Depends(_require_internal_access)])
 def cache_stats_endpoint():
-    """Trả về thống kê vận hành thực tế của Query Cache (Hit Rate %, tiết kiệm độ trễ)."""
+    """Thống kê vận hành nội bộ của Query Cache (yêu cầu quyền nội bộ hoặc X-Admin-Key)."""
     return query_cache.stats()
 
 
@@ -209,16 +307,21 @@ def get_dashboard(dataset: str = "olist"):
 
 
 @app.post("/api/datasets/upload")
-async def upload_dataset(file: UploadFile = File(...)):
+@limiter.limit("15/minute")
+async def upload_dataset(request: Request, file: UploadFile = File(...)):
     try:
         content = await file.read()
         meta = ingest_uploaded_file(file.filename or "dataset.csv", content)
         query_cache.clear()
-        return {"status": "ok", "dataset": meta}
+        return {"status": "ok", "dataset": _sanitize_dataset_meta(meta)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Lỗi xử lý file dữ liệu: {exc}") from exc
+        logger.exception("Dataset upload failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Không thể xử lý tệp dữ liệu. Vui lòng kiểm tra định dạng tệp và thử lại.",
+        ) from exc
 
 
 @app.get("/api/connectors")
@@ -226,49 +329,58 @@ def get_connectors_endpoint():
     register_existing_uploads()
     register_all_connectors()
     return {
-        "connectors": list(list_connectors().values()),
-        "uploads": list(get_uploaded_datasets().values()),
+        "connectors": [_sanitize_dataset_meta(m) for m in list_connectors().values()],
+        "uploads": [_sanitize_dataset_meta(m) for m in get_uploaded_datasets().values()],
     }
 
 
 @app.post("/api/connectors/database")
-def connect_database_endpoint(req: DatabaseConnectRequest):
+@limiter.limit("10/minute")
+def connect_database_endpoint(request: Request, req: DatabaseConnectRequest):
     if get_settings().public_demo_mode:
         raise HTTPException(
             status_code=403,
             detail=(
-                "Kết nối trực tiếp Database nội bộ bị tắt ở chế độ Public Demo (chống SSRF / truy cập path máy chủ). "
-                "Bạn vẫn có thể kéo thả .CSV/.XLSX/.Parquet hoặc nối Google Sheets ngay trên bản Demo, "
-                "hoặc tắt PUBLIC_DEMO_MODE=false khi chạy nội bộ."
+                "Kết nối trực tiếp cơ sở dữ liệu nội bộ chỉ khả dụng trên phiên bản triển khai nội bộ (On-Premise). "
+                "Vui lòng tải tệp dữ liệu (.CSV/.XLSX/.Parquet) hoặc kết nối Google Sheets."
             ),
         )
     try:
         meta = attach_external_database(req.name, req.db_type, req.connection_uri)
         query_cache.clear()
-        return {"status": "ok", "dataset": meta}
+        return {"status": "ok", "dataset": _sanitize_dataset_meta(meta)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Không thể kết nối cơ sở dữ liệu: {exc}") from exc
+        logger.exception("Database connector attach failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Không thể thiết lập kết nối cơ sở dữ liệu. Vui lòng kiểm tra lại thông tin kết nối.",
+        ) from exc
 
 
 @app.post("/api/connectors/gsheet")
-def connect_gsheet_endpoint(req: GoogleSheetConnectRequest):
+@limiter.limit("15/minute")
+def connect_gsheet_endpoint(request: Request, req: GoogleSheetConnectRequest):
     try:
         meta = connect_google_sheet(req.name, req.sheet_url)
         query_cache.clear()
-        return {"status": "ok", "dataset": meta}
+        return {"status": "ok", "dataset": _sanitize_dataset_meta(meta)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Không thể tải Google Sheet: {exc}") from exc
+        logger.exception("Google Sheet sync failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Không thể đồng bộ Google Sheets. Vui lòng kiểm tra liên kết và quyền xem công khai.",
+        ) from exc
 
 
 @app.delete("/api/connectors/{source_id}")
 def delete_connector_endpoint(source_id: str):
     removed = delete_connector(source_id) or delete_uploaded_dataset(source_id)
     if not removed:
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy nguồn dữ liệu '{source_id}'.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy nguồn dữ liệu được yêu cầu.")
     query_cache.clear()
     return {"status": "deleted", "id": source_id}
 
@@ -279,7 +391,8 @@ def get_context_docs_endpoint():
 
 
 @app.post("/api/context")
-def add_context_doc_endpoint(req: ContextDocRequest):
+@limiter.limit("30/minute")
+def add_context_doc_endpoint(request: Request, req: ContextDocRequest):
     try:
         doc = add_context_doc(req.title, req.content)
         query_cache.clear()
@@ -289,7 +402,8 @@ def add_context_doc_endpoint(req: ContextDocRequest):
 
 
 @app.post("/api/context/upload")
-async def upload_context_doc_endpoint(file: UploadFile = File(...)):
+@limiter.limit("15/minute")
+async def upload_context_doc_endpoint(request: Request, file: UploadFile = File(...)):
     try:
         content = await file.read()
         doc = ingest_context_file(file.filename or "context.txt", content)
@@ -298,7 +412,11 @@ async def upload_context_doc_endpoint(file: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Lỗi đọc file tài liệu bối cảnh: {exc}") from exc
+        logger.exception("Context document upload failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Không thể đọc tệp tài liệu bối cảnh. Vui lòng kiểm tra định dạng tệp và thử lại.",
+        ) from exc
 
 
 @app.delete("/api/context/{doc_id}")
@@ -309,13 +427,19 @@ def delete_context_doc_endpoint(doc_id: str):
     return {"status": "deleted", "id": doc_id}
 
 
-@app.get("/api/integrations/status")
+@app.get("/api/integrations/status", dependencies=[Depends(_require_internal_access)])
 def integration_status_endpoint():
     return get_integration_status()
 
 
 @app.post("/api/integrations/notify")
-def notify_report_endpoint(req: NotifyReportRequest):
+@limiter.limit("15/minute")
+def notify_report_endpoint(request: Request, req: NotifyReportRequest):
+    if get_settings().public_demo_mode and not _has_valid_admin_key(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Tính năng gửi báo cáo tự động tới kênh nội bộ chỉ khả dụng khi triển khai nội bộ doanh nghiệp.",
+        )
     try:
         return send_report_notification(
             channel=req.channel,
@@ -329,7 +453,11 @@ def notify_report_endpoint(req: NotifyReportRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        logger.exception("Notification delivery failed")
+        raise HTTPException(
+            status_code=502,
+            detail="Không thể gửi thông báo tới kênh tích hợp. Vui lòng thử lại sau.",
+        ) from exc
 
 
 def _resolve_dynamic_schema_override(dataset_id: str, user_query: str) -> str | None:
@@ -361,15 +489,22 @@ def _resolve_dynamic_schema_override(dataset_id: str, user_query: str) -> str | 
 def run_query(request: Request, req: QueryRequest):
     register_existing_uploads()
     register_all_connectors()
+    is_public = get_settings().public_demo_mode
     cache_model_key = f"{req.model or 'default'}:mkt={int(req.enable_market_search)}"
     use_cache = (not req.bypass_cache) and (not req.cost_approved) and (len(req.conversation_history) == 0)
     if use_cache:
         cached = query_cache.get(req.dataset, req.query, req.selected_metric, cache_model_key)
         if cached is not None:
             cached["cache_hit"] = True
+            if is_public:
+                cached["telemetry"] = None
             steps = list(cached.get("trace_steps", []))
             if not any("Query Cache" in s for s in steps):
-                steps.append(f"⚡ Query Cache: Trả kết quả tức thì (0-token • $0.00 • {PROMPT_VERSION})")
+                steps.append(
+                    "⚡ Query Cache: Trả kết quả tức thì (< 5ms)"
+                    if is_public
+                    else "⚡ Query Cache: Trả kết quả tức thì (0-token • $0.00)"
+                )
             cached["trace_steps"] = steps
             return cached
 
@@ -426,6 +561,7 @@ def run_query_stream(request: Request, req: QueryRequest):
     """Server-Sent Events (SSE) stream từng bước thực thi của LangGraph theo thời gian thực."""
     register_existing_uploads()
     register_all_connectors()
+    is_public = get_settings().public_demo_mode
 
     def _sse(event: str, data: dict[str, Any]) -> str:
         return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -437,11 +573,17 @@ def run_query_stream(request: Request, req: QueryRequest):
             cached = query_cache.get(req.dataset, req.query, req.selected_metric, cache_model_key)
             if cached is not None:
                 cached["cache_hit"] = True
+                if is_public:
+                    cached["telemetry"] = None
                 steps = list(cached.get("trace_steps", []))
                 if not any("Query Cache" in s for s in steps):
-                    steps.append(f"⚡ Query Cache: Trả kết quả tức thì (0-token • $0.00 • {PROMPT_VERSION})")
+                    steps.append(
+                        "⚡ Query Cache: Trả kết quả tức thì (< 5ms)"
+                        if is_public
+                        else "⚡ Query Cache: Trả kết quả tức thì (0-token • $0.00)"
+                    )
                 cached["trace_steps"] = steps
-                yield _sse("step", {"node": "query_cache", "message": "⚡ Query Cache Hit — trả kết quả trong < 5ms (0-token)"})
+                yield _sse("step", {"node": "query_cache", "message": "⚡ Query Cache Hit — trả kết quả trong < 5ms"})
                 yield _sse("result", cached)
                 return
 
@@ -513,7 +655,8 @@ def run_query_stream(request: Request, req: QueryRequest):
 
 
 @app.post("/api/sql/execute")
-def execute_manual_sql(req: ManualSqlRequest):
+@limiter.limit("60/minute")
+def execute_manual_sql(request: Request, req: ManualSqlRequest):
     """
     Cho phép Data Analyst sửa trực tiếp SQL trên Workbench và chạy lại qua
     AST Validator -> EXPLAIN Cost-Gate -> DuckDB -> Python Playbooks (0-token LLM).
@@ -608,12 +751,20 @@ def execute_manual_sql(req: ManualSqlRequest):
             "cache_hit": False,
         }
     except Exception as exc:
-        steps.append(f"⚠️ DuckDB Error: {exc}")
-        return _error_payload(exc) | {"generated_sql": req.sql, "safe_sql": ast_res.safe_sql, "trace_steps": steps}
+        logger.exception("Manual SQL execution failed")
+        safe_sql_err = "Câu lệnh SQL chưa hợp lệ hoặc tham chiếu cột/bảng không tồn tại. Vui lòng kiểm tra lại cú pháp."
+        steps.append(f"⚠️ SQL Execution Error: {safe_sql_err}")
+        return _error_payload(exc) | {
+            "generated_sql": req.sql,
+            "safe_sql": ast_res.safe_sql,
+            "last_error": safe_sql_err,
+            "trace_steps": steps,
+        }
 
 
 @app.post("/api/export/excel")
-def export_excel(req: ExportRequest):
+@limiter.limit("30/minute")
+def export_excel(request: Request, req: ExportRequest):
     data = export_audit_excel(
         rows=req.rows,
         user_query=req.user_query,

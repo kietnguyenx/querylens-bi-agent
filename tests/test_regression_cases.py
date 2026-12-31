@@ -518,18 +518,91 @@ def test_business_context_kb_stores_in_sql_not_flat_json():
         delete_context_doc(doc["id"])
 
 
-def test_public_demo_mode_blocks_external_db_attach_and_exposes_health_flags():
+def test_health_endpoint_is_strictly_minimal_and_includes_security_headers():
     client = TestClient(app)
-    health = client.get("/api/health").json()
-    assert health["status"] == "ok"
-    assert health["storage_backend"] in ("sqlite", "postgresql")
-    assert "public_demo_mode" in health
+    resp = client.get("/api/health")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+    assert resp.headers.get("x-content-type-options") == "nosniff"
+    assert resp.headers.get("x-frame-options") == "DENY"
+    assert resp.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+    assert resp.headers.get("cross-origin-opener-policy") == "same-origin"
+    assert resp.headers.get("cache-control") == "no-store"
 
+
+def test_public_demo_mode_locks_docs_diagnostics_db_and_notify_and_supports_admin_key():
+    client = TestClient(app)
     with patch("src.api.main.get_settings") as mock_s:
         mock_s.return_value.public_demo_mode = True
-        resp = client.post(
+        mock_s.return_value.admin_api_key = "test-admin-secret-key"
+
+        # 1. OpenAPI / Swagger / ReDoc trả về 404 trong chế độ Public
+        for doc_path in ("/docs", "/redoc", "/openapi.json"):
+            assert client.get(doc_path).status_code == 404
+
+        # 2. Endpoint chẩn đoán nội bộ trả 404 (ẩn hoàn toàn) khi thiếu/sai X-Admin-Key
+        assert client.get("/api/cache/stats").status_code == 404
+        assert client.get("/api/cache/stats", headers={"X-Admin-Key": "wrong"}).status_code == 404
+        assert client.get("/api/integrations/status").status_code == 404
+
+        # 3. Đúng X-Admin-Key mới mở khóa chẩn đoán nội bộ
+        ok_stats = client.get("/api/cache/stats", headers={"X-Admin-Key": "test-admin-secret-key"})
+        assert ok_stats.status_code == 200
+        ok_int = client.get("/api/integrations/status", headers={"X-Admin-Key": "test-admin-secret-key"})
+        assert ok_int.status_code == 200
+
+        # 4. Khóa kết nối DB nội bộ và không để lộ tên biến môi trường PUBLIC_DEMO_MODE
+        db_resp = client.post(
             "/api/connectors/database",
             json={"name": "Probe", "db_type": "sqlite", "connection_uri": "data/sessions.db"},
         )
-        assert resp.status_code == 403
-        assert "Public Demo" in resp.json()["detail"]
+        assert db_resp.status_code == 403
+        assert "PUBLIC_DEMO_MODE" not in db_resp.json()["detail"]
+
+        # 5. Khóa đẩy webhook thông báo trái phép từ Internet
+        notify_resp = client.post(
+            "/api/integrations/notify",
+            json={"channel": "telegram", "query": "Spam", "dataset": "olist"},
+        )
+        assert notify_resp.status_code == 403
+
+
+def test_api_sanitizes_internal_paths_exceptions_and_public_telemetry():
+    from src.api.main import _error_payload, _format_graph_payload
+
+    client = TestClient(app)
+    up_resp = client.post(
+        "/api/datasets/upload",
+        files={"file": ("sec_check.csv", b"region,revenue\nHCM,100\nHN,200\n", "text/csv")},
+    )
+    assert up_resp.status_code == 200, up_resp.text
+    ds = up_resp.json()["dataset"]
+    try:
+        for forbidden_key in ("parquet_path", "table_parquet_map", "db_alias", "schema_summary"):
+            assert forbidden_key not in ds
+
+        listed = client.get("/api/connectors").json()
+        for item in listed["connectors"] + listed["uploads"]:
+            for forbidden_key in ("parquet_path", "table_parquet_map", "db_alias", "schema_summary"):
+                assert forbidden_key not in item
+    finally:
+        client.delete(f"/api/connectors/{ds['id']}")
+
+    # Không bao giờ rò rỉ tên biến môi trường, đường dẫn máy chủ hay URI database trong error payload
+    err_body = _error_payload(
+        RuntimeError("Thiếu HF_TOKEN tại C:\\secret\\.env postgresql://user:pass@ep-demo.neon.tech/neondb")
+    )
+    for leaked in ("HF_TOKEN", "C:\\", ".env", "postgresql://", "ep-demo"):
+        assert leaked not in err_body["last_error"]
+        assert all(leaked not in step for step in err_body["trace_steps"])
+
+    # Trong chế độ Public, ẩn telemetry nội bộ và không lộ PROMPT_VERSION trong trace_steps
+    with patch("src.api.main.get_settings") as mock_s:
+        mock_s.return_value.public_demo_mode = True
+        pub_payload = _format_graph_payload(
+            {"query_result": [{"x": 1}], "trace_steps": ["Guard OK"]},
+            telem_box=[],
+            cache_hit=True,
+        )
+        assert pub_payload["telemetry"] is None
+        assert all("v1." not in s and "$0.00" not in s for s in pub_payload["trace_steps"])

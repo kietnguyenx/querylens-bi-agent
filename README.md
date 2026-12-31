@@ -2,6 +2,7 @@
 
 **Universal Enterprise Data, Guardrailed Text-to-SQL & Marketing Strategy Copilot** built on **DuckDB + Parquet**, **BM25 Schema & Few-Shot SQL RAG**, **Auto-PII 3-Layer SQL Guardrails**, **LangGraph (`PostgresSaver` / `SqliteSaver` Checkpointer, HITL Cost-Gate, Self-Healing & Grounded Strategy Agent)**, **Neon/Supabase PostgreSQL Persistence**, **FastMCP Server**, **Langfuse Observability**, **Normalized TTL Cache + `slowapi` Rate Limiting**, and a **Multi-Provider Hybrid Model Gateway** (Gemini → Hugging Face Inference Router → OpenRouter + Fine-Tuned On-Premise `Qwen2.5-Coder-7B` / `Qwen3-8B` RLVR).
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-querylensbi.onrender.com-1C6E52?logo=render&logoColor=white)](https://querylensbi.onrender.com)
 [![CI](https://github.com/kietnguyenx/querylens-bi-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/kietnguyenx/querylens-bi-agent/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -65,7 +66,7 @@ All numbers below were measured locally via `pytest`, `scripts/eval_benchmark.py
 
 | Evaluation Suite | Metric | Measured Result |
 | :--- | :--- | :--- |
-| **Unit, Enterprise v2, MCP, SSE & Regression Tests** (`pytest -v`) | Pass Rate | **68 / 68 (100%)** |
+| **Unit, Enterprise v2, Security, MCP, SSE & Regression Tests** (`pytest -v`) | Pass Rate | **70 / 70 (100%)** |
 | **Static Lint Analysis** (`ruff check src tests scripts finetune`) | Lint Errors | **0 Errors** |
 | **Adversarial Guardrails CI Gate** (`data/eval/adversarial_sql.json`) | Attack Block Rate | **10 / 10 (100.0%)** |
 | **Expanded 40-Query Gold Sanity** (`data/eval/golden_queries.json`) | Median DuckDB Latency | **3.62 ms** (`40 / 40` valid) |
@@ -107,7 +108,7 @@ QueryLens/
 │   └── schema_policy.yaml          # AST table allowlist, PII denylist, EXPLAIN cost-gate thresholds
 ├── data/
 │   └── eval/
-│       ├── golden_queries.json     # 10 ground-truth Olist BI queries for EX% benchmarking
+│       ├── golden_queries.json     # 40 ground-truth Olist BI queries for EX% benchmarking
 │       ├── adversarial_sql.json    # 10 adversarial prompts & SQL injection/full-scan test cases
 │       └── train_olist_sql.jsonl   # 103 Execution-Verified synthetic + self-healing training samples
 ├── finetune/

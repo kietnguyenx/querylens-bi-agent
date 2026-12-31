@@ -50,8 +50,10 @@ class Settings(BaseSettings):
 
     # Persistent App State Database (Neon / Supabase PostgreSQL; trống = tự fallback SQLite offline)
     database_url: str = ""
-    # Khóa an toàn cho bản Public Live Demo (tắt kết nối DB nội bộ/SQLite path để chống SSRF)
+    # Khóa an toàn cho bản Public Live Demo (tắt OpenAPI docs, endpoint nội bộ & kết nối DB nội bộ)
     public_demo_mode: bool = False
+    # Khóa quản trị tùy chọn (header X-Admin-Key) để truy cập endpoint chẩn đoán khi chạy production
+    admin_api_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
